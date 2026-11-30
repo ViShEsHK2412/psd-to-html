@@ -38,6 +38,9 @@ Tracks what is implemented against [PLAN.md](../PLAN.md) and the measured fideli
 - Direct manipulation on the canvas: selection box with resize handles, drag to move with snapping guides
   (document edges/centers, sibling layers), Shift axis lock / aspect lock, keyboard nudging; geometry in
   editor-core (resizeRect, snapRect) with tests.
+- CSS source editing synced with the design (`@psdc/css-sync`): edits to the generated stylesheet map back to
+  layer properties; everything else is kept as per-layer custom CSS; editor transactions make one CSS edit one
+  undo step. Tested for zero-edit round trips on every stress scenario, hostile input and a 300-edit fuzz.
 
 ## Fidelity history
 

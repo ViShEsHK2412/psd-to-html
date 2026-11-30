@@ -9,6 +9,11 @@ psd-to-html is tested at four levels. All commands run from the repository root.
 | Stress | `npm run stress` | Full-size scenarios: timing, memory, output size, correctness |
 | Fidelity | `npm run fidelity -- <file\|dir>` | Pixel similarity between the HTML (rendered in Chrome) and Photoshop's own composite |
 
+CSS source sync has its own complexity suite (`packages/css-sync/test`): every stress scenario must round-trip
+through the CSS editor with zero edits, hostile input (unterminated comments, 50 KB strings, 2,000 nested
+open braces, NUL bytes) must never throw, and 300 deterministic random declaration edits must always leave a
+valid document that re-emits.
+
 `npm run batch -- fixtures/corpus` is an additional smoke test: it converts every real Photoshop file in a folder and summarizes failures and approximation reasons.
 
 ## Stress & complexity scenarios

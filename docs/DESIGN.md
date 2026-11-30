@@ -176,6 +176,18 @@ Order of preference for any new control:
   Ctrl/Cmd+Shift+Z and Ctrl+Y. Text fields keep their native undo while focused.
 - The preview updates in place (no iframe reload), at most once per frame.
 
+### CSS source editing
+
+| Element | Spec |
+|---|---|
+| Editor | CodeMirror 6 on `--surface`, mono 12/1.6, line numbers in `--text-tertiary`, focus ring like every control, token-based syntax colors (properties `--text-label`, classes `--text-root`, numbers `#8fd3ff`, strings/colors `#f8c46b`, comments `--text-tertiary`). |
+| Status line | One persistent `role="status"` line under the editor: "Applied to N layers.", "No design changes." or "Not applied: fix the syntax error first." (danger color + icon). |
+| Notes list | Up to 12 items, each with its line number: errors on `--danger-surface`, notes (kept as custom CSS, unknown selector, @-rule not synced) on `--warning-surface`. |
+
+Behavior: changes apply after a 500ms typing pause as one undo step ("Edit CSS"). The editor never
+replaces text the user is editing or text that has errors; design changes flow in when it is idle.
+Mapping rules live in `@psdc/css-sync` (see its header comment).
+
 ### Canvas manipulation
 
 | Element | Spec |
