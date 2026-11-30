@@ -244,7 +244,7 @@ The packages are TypeScript source consumed directly (no build step); Node runs 
 ## Testing
 
 ```sh
-npm test                    # 190 unit, complexity, fuzz and real-browser tests
+npm test                    # 198 unit, complexity, fuzz and real-browser tests
 npm run stress              # full-size stress scenarios
 npm run stress -- --heavy   # includes a 6000×6000 canvas (≈2 GB RAM)
 npm run fidelity -- fixtures/corpus
@@ -281,7 +281,7 @@ architecture — is in [PLAN.md](PLAN.md).
 | 4 | Visual editor: canvas, layer panel, inspector, CSS editor in sync | ⏳ in progress: Figma-style canvas and inspector, OKLCH color picker, CSS and HTML source sync, layer operations, multi-select, resizable workspace |
 | 5 | Photoshop synchronization (UXP plugin, incremental re-import, preserving edits) | ⏳ started: re-import with three-way merge, conflict review, incremental assets ([details](docs/PHOTOSHOP-SYNC.md)) |
 | 6 | Creative coding layers: Three.js, p5.js, Canvas, GLSL | ⏳ started: isolated runtime, code editor, live stats ([details](docs/CREATIVE-CODING.md)) |
-| 7 | Export polish: single-file mode, WebP/AVIF, font embedding | planned |
+| 7 | Export polish: code layers ✅ (offline, from disk), single-file mode, WebP/AVIF, font embedding | ⏳ started |
 
 ## Acknowledgements
 

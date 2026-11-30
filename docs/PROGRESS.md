@@ -79,6 +79,12 @@ Tracks what is implemented against [PLAN.md](../PLAN.md) and the measured fideli
   frame scheduler that removes duplicate animation frames.
 - Lab Code tab: CodeMirror 6 editor with lint, completions and Prettier in a worker; live stats (fps, p95,
   worst, editor jank); live props; console; code layers on the canvas with opacity and blend mode.
+- Exit criterion met end to end: a three.js scene layered into the poster with blend mode and editable props,
+  now also running in the downloaded export.
+
+**Phase 7 – Standalone export** ⏳ (started)
+- Code layers export as standalone sketch pages (`code/<layer>.html`) with the runtime and every imported library
+  inlined; they run offline and from `file://` (verified in Chrome by a test).
 
 ## Fidelity history
 

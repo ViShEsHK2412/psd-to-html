@@ -142,7 +142,7 @@ All live in `lab/src/ui/` (the editor will promote them to a shared package).
 | Component | Anatomy & behavior | Built on |
 |---|---|---|
 | **Button** `.btn` | 36px, radius 8, 14px inline padding, icon 16px + label. Variants: default (surface), `primary` (inverted white, one per view), `ghost` (transparent), `icon-only` (square, needs `aria-label`). Hover +1 surface step; press `scale(.96)`. | `<button>` |
-| **Select** `.field` | Surface row with a 16px chevron at 60% opacity; visually-hidden `<label>`. | native `<select>` |
+| **Select** `.select-trigger` | 36px surface trigger (28px transparent `inline` variant inside inspector rows) with the value and a 16px chevron at 60%. Popup on `--bg-elevated`, 4px inset, 32px items with a check on the selected one, optional group labels (blend modes grouped like Photoshop: Normal · Darken · Lighten · Contrast · Inversion · Component) and right-aligned details. **Area-aware**: the selected item opens over the trigger when there is room, otherwise the list opens below or flips above, 8px from the viewport edge; height = min(available space, 440px), the list scrolls with scroll arrows. Enter: opacity + scale 0.96 → 1 from the trigger in 150ms ease-out (in place when aligned to the item); exit 100ms; reduced motion: opacity only. The highlight follows pointer and keys instantly. Keyboard: ↑/↓, Home/End, typeahead, Enter, Escape. | Base UI `Select` |
 | **Segmented** | 2px-inset track, sliding pill (`--surface-strong`). `kind="tabs"` → tablist + tabpanel; `kind="radio"` → radiogroup. Optional `kbd` shortcut hint per item. ←/→/Home/End, roving tabindex. | `<button role=tab|radio>` |
 | **Slider** | The 36px row is the track; label inside left, mono value inside right; fill = `--surface-active` up to the value; 3×20 thumb at 35% → 60% hover → 95% drag. | native `<input type=range>` |
 | **Property row** `.row` | Label (60%) left, value right (mono for numbers). Pairs (`X/Y`, `W/H`) in a 2-column grid. | `<div>` |
@@ -221,7 +221,10 @@ switch to nearest-neighbour pixels at 200% and above (pixel preview, like Photos
 | Click | Selects in the current context (Figma): outside any group the top-level layer; inside a group (a child is selected) its siblings. Prefers the top-most normal layer under the pointer: backdrops (≥ 90% of the canvas) and blended overlays (textures, light) are looked past; transparent pixels of raster layers and text line gaps don't count. |
 | Double-click / Enter | Into the selected group one level. **Shift+Enter** / **Escape**: the parent. **Tab** / **Shift+Tab**: next / previous sibling. |
 | Ctrl/⌘+click | Deepest layer under the pointer. **Shift+click** toggles. **Alt+click** steps down the stack under the pointer. |
-| Right-click | "Select layer" menu listing every layer under the pointer (top first), the current one marked. |
+| Right-click | "Select layer" menu listing every layer under the pointer (top first), the current one marked; then **Show CSS** / **Show HTML** for the selection. |
+| Double-click a single layer | Opens its CSS rule: the CSS tab, the rule selected and scrolled to the top, focus in the editor (groups: double-click goes inside, see above). |
+| Alt+C / Alt+H | The selected layer's CSS rule / HTML element, the same way (from the canvas, the layer tree or the inspector). The inspector's `.class` chip does the same on click. |
+| Hover a layer in the tree | Outlines it on the canvas; hidden layers (and groups with only hidden children) get a dashed outline at their model position. |
 | Drag a layer | Moves the selection 1:1 at full frame rate (the preview is moved directly, no re-render), committed on release as one undo step. Snaps to document edges/centers and other layers within 5 screen px; **Alt** disables snapping; **Shift** locks the axis. |
 | Drag on empty canvas | Marquee: layers it touches; **Shift** adds to the selection. |
 | Drag a handle | Resizes; **Shift** on a corner keeps the aspect ratio. |

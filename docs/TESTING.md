@@ -41,6 +41,12 @@ unbalanced markup blocks applying with a line number; hostile input never throws
 (deletes, text edits, moves, attributes) keeps the document valid and emittable. This suite found an emitter bug:
 style attributes of text runs with multi-word font families were not escaped.
 
+Code-layer export (`packages/code-runtime/test/export.browser.test.ts`): an exported project with a three.js,
+three.js + OrbitControls, p5, GLSL and canvas sketch is written to disk and opened via `file://` in Chrome:
+every sketch starts with no errors, draws, and nothing is requested from the network. Every starter template
+also runs for 3 s at a small and a large size without errors (this caught a negative-radius crash in the
+canvas template).
+
 Photoshop re-import (`packages/sync/test`): layer matching by id and by path; an unchanged PSD changes nothing
 (same node objects, every image reused); Photoshop-only changes apply with stable node ids; CSS edits (mapped
 properties and custom declarations) survive a Photoshop change; a font size survives a text change; conflicts and

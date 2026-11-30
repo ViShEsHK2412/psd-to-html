@@ -100,10 +100,12 @@ Sources:
 ## Limitations and next steps
 
 - **Z-order in the editor.** Previews draw above the composition, because they live in another document and can't interleave with its layers. Opacity and blend mode do apply. The export (Phase 7) will mount sketches in place.
-- **Export.** Code layers are emitted as empty, marked containers. Still to come:
-  - bundling each sketch into `js/code/`;
-  - a fallback still frame;
-  - mounting it inside the stage.
+- **Export** (Phase 7): each code layer exports as `code/<layer>.html`, embedded in the stage as a
+  sandboxed iframe at the layer's position, with its opacity and blend mode. The page inlines the runtime,
+  the sketch and every library it imports (three.js core, addons and their relative imports as `data:`
+  modules in an import map; p5's classic build), so the export runs offline and opened from disk
+  (`file://`). p5's friendly-error system is off in exports (production; it also fetches translations).
+  Imports of full URLs are kept and need the network. Still to come: a fallback still frame per sketch.
 - **A frozen process lives until the tab closes.** The page can't kill it; the loop guard prevents almost all such cases.
 - **Planned:**
   - TypeScript IntelliSense in a worker, using `@types/three` and p5's types;
