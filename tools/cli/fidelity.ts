@@ -1,7 +1,7 @@
 /**
  * Measures how closely the generated HTML matches Photoshop's own render.
  *
- *   pnpm fidelity <file.psd | folder> [--out out/fidelity] [--threshold 0.1]
+ *   npm run fidelity -- <file.psd | folder> [--out out/fidelity] [--threshold 0.1]
  *
  * For each PSD with a composite: renders the HTML in headless Chrome, pixel-diffs it against the
  * composite, prints a similarity score and writes rendered/diff PNGs plus summary.json.
@@ -20,7 +20,7 @@ const outDir = resolve(flag('--out', 'out/fidelity'));
 const threshold = Number(flag('--threshold', '0.1'));
 const input = args[0];
 if (!input) {
-  console.error('usage: pnpm fidelity <file.psd | folder> [--out dir] [--threshold 0.1]');
+  console.error('usage: npm run fidelity -- <file.psd | folder> [--out dir] [--threshold 0.1]');
   process.exit(1);
 }
 

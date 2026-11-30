@@ -3,7 +3,7 @@
  * Photoshop's own rendering of itself — our ground truth for fidelity checks.
  * https://github.com/storytold/photocraft-corpus
  *
- *   pnpm corpus            # clone (or update) into fixtures/corpus
+ *   npm run corpus --            # clone (or update) into fixtures/corpus
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';

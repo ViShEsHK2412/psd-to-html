@@ -2,7 +2,7 @@
  * Runs every PSD under a directory through import + emit and summarizes the results.
  * Used to smoke-test the converter against real Photoshop files.
  *
- *   pnpm batch fixtures/corpus
+ *   npm run batch -- fixtures/corpus
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';

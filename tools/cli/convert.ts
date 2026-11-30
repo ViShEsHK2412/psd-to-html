@@ -1,7 +1,7 @@
 /**
  * Converts a PSD to a standalone HTML/CSS project.
  *
- *   pnpm convert path/to/file.psd [outDir]
+ *   npm run convert -- path/to/file.psd [outDir]
  *
  * Output defaults to out/<file-name>/. Prints the conversion report.
  */
@@ -12,7 +12,7 @@ import { exportProject, formatReport } from '@psdc/emit-web';
 
 const [input, outArg] = process.argv.slice(2);
 if (!input) {
-  console.error('usage: pnpm convert <file.psd> [outDir]');
+  console.error('usage: npm run convert -- <file.psd> [outDir]');
   process.exit(1);
 }
 

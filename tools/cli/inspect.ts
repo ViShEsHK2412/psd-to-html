@@ -1,7 +1,7 @@
 /**
  * Prints the raw ag-psd layer tree of a PSD (no pixels) — for debugging the importer.
  *
- *   pnpm inspect file.psd [--full]
+ *   npm run inspect -- file.psd [--full]
  */
 import { readFileSync } from 'node:fs';
 import type { Layer } from 'ag-psd';
@@ -9,7 +9,7 @@ import { readPsdBytes } from '@psdc/import-psd';
 
 const file = process.argv[2];
 if (!file) {
-  console.error('usage: pnpm inspect <file.psd> [--full]');
+  console.error('usage: npm run inspect -- <file.psd> [--full]');
   process.exit(1);
 }
 const full = process.argv.includes('--full');
