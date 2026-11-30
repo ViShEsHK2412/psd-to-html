@@ -72,7 +72,7 @@ Every layer ends up in one of five categories:
 | **SVG** | Reproduced with inline SVG (custom vector paths) |
 | **Raster** | An image — the layer *is* pixels, or Photoshop's render was used as a fallback |
 | **Approximated** | Converted, but something was approximated or dropped (reason codes say what) |
-| **Not converted** | Not reproduced yet (e.g. adjustment layers in this version) |
+| **Not converted** | Not reproduced yet (e.g. selective color adjustments) |
 
 ## Quick start
 
@@ -121,7 +121,8 @@ out/poster/
 │   ├── reset.css               page reset
 │   ├── fonts.css               web font imports + list of fonts used
 │   ├── tokens.css              canvas size and font stacks as custom properties
-│   └── composition.css         one rule per layer, in stacking order, commented with its Photoshop path
+│   ├── composition.css         one rule per layer, in stacking order, commented with its Photoshop path
+│   └── masks.css               layer/clipping masks embedded as data URIs (works from file://)
 ├── js/
 │   └── fit.js                  optional: scales the design down on small screens
 ├── assets/
@@ -147,8 +148,21 @@ A rule in `composition.css` looks like this:
   width: 300px;
   height: 300px;
   filter: drop-shadow(12px 20.78px 24px rgb(0 0 0 / 0.45));
-  mask-image: url("assets/masks/content/hero-photo.png");
+  mask-position: 0px 0px;
+  mask-size: 300px 300px;
   …
+}
+```
+
+Adjustment layers become a `backdrop-filter` element over the layers beneath them:
+
+```css
+/* Curves · adjustment · native */
+.curves {
+  left: 0px; top: 0px; width: 1080px; height: 1350px;
+  pointer-events: none;
+  backdrop-filter: url(#curves-filter);   /* SVG lookup table generated from the curve points */
+  opacity: 0.6;
 }
 ```
 
@@ -177,8 +191,8 @@ order. `js/fit.js` scales the whole composition down on small screens without ch
 | Vector masks | `clip-path: path(...)` |
 | Clipping masks | CSS mask built from the base layer's pixels or shape |
 | Warped text, text on path, pattern fills | Raster fallback from Photoshop's own render |
+| Adjustment layers | Element with `backdrop-filter` covering the layers below (opacity and mask apply as in Photoshop). Levels, curves, exposure, posterize, threshold, gradient map, channel mixer, colorize and invert use exact SVG lookup-table filters; brightness/contrast, hue/saturation, black & white and vibrance are approximated |
 | Bevel & emboss, satin, pattern overlay | Reported (need the Photoshop or PhotoCraft raster backend — planned) |
-| Adjustment layers | Reported as not converted (CSS/SVG filters planned next) |
 
 ## Accuracy
 
@@ -191,8 +205,8 @@ Measured with `npm run fidelity` against Photoshop's own render of each file, as
 | Smart filters | 30 | 97.8% |
 | Layer comps | 4 | 97.8% |
 | Layer effects | 37 | 85.7% |
-| Adjustment layers | 111 | 69.7% |
-| **All** | **238** | **82.6%** |
+| Adjustment layers | 111 | 85.7% (8-bit RGB: 94.2%, 16 of 22 pixel-exact) |
+| **All** | **238** | **90.0%** |
 
 Details and history: [docs/PROGRESS.md](docs/PROGRESS.md).
 
@@ -220,7 +234,7 @@ The packages are TypeScript source consumed directly (no build step); Node runs 
 ## Testing
 
 ```sh
-npm test                    # 46 unit + complexity tests
+npm test                    # 55 unit + complexity tests
 npm run stress              # full-size stress scenarios
 npm run stress -- --heavy   # includes a 6000×6000 canvas (≈2 GB RAM)
 npm run fidelity -- fixtures/corpus
@@ -253,7 +267,7 @@ architecture — is in [PLAN.md](PLAN.md).
 | 0 | Foundations, fixtures, fidelity harness | ✅ |
 | 1 | PSD inspection and normalization | ✅ |
 | 2 | Core HTML/CSS conversion and export | ✅ first pass |
-| 3 | Visual fidelity: adjustment layers, real font metrics, effect calibration, raster backends | ⏳ next |
+| 3 | Visual fidelity: adjustment layers ✅, real font metrics, effect calibration, raster backends | ⏳ in progress |
 | 4 | Visual editor: canvas, layer panel, inspector, CSS editor in sync | planned |
 | 5 | Photoshop synchronization (UXP plugin, incremental re-import, preserving edits) | planned |
 | 6 | Creative coding layers: Three.js, p5.js, Canvas, GLSL | planned |

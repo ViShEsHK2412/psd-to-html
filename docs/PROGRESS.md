@@ -19,6 +19,23 @@ Tracks what is implemented against [PLAN.md](../PLAN.md) and the measured fideli
   shadows/glows/strokes/overlays, masks and clipping masks, CSS blend modes, raster fallbacks.
 - Conversion report with categories and reason codes; standalone export (`npm run convert`).
 
+**Phase 3 – Visual fidelity** ⏳ (in progress)
+- Adjustment layers → `backdrop-filter` elements (opacity and masks behave like Photoshop's); exact per-channel
+  math as SVG lookup-table filters: levels, curves (natural cubic spline), exposure (linear light), posterize,
+  threshold, gradient map, channel mixer, hue/saturation colorize (HSL lightness via lighten/darken blends),
+  invert. Approximated: brightness/contrast (modern), hue/saturation master, black & white, vibrance.
+  Not yet: color balance, selective color, photo filter, color lookup.
+- Isolated groups become backdrop roots so their adjustments stay inside the group.
+- Fixed: CSS mask URLs in exports resolved relative to `css/` and were blocked on `file://`; masks are now
+  embedded in `css/masks.css` as data URIs (PNG copies stay in `assets/masks/`).
+
+## Fidelity history
+
+| Date | Change | Overall | Adjustments | Effects | Text |
+|---|---|---|---|---|---|
+| 2026-11-30 | Baseline | 82.55% | 69.74% | 85.73% | 96.56% |
+| 2026-11-30 | Adjustment layers + mask fix | **89.98%** | **85.66%** (rgb8: 94.15%, 16/22 exact) | 85.73% | 96.56% |
+
 ## Fidelity baseline (2026-11-30)
 
 `npm run fidelity fixtures/corpus`, threshold 0.1 — share of pixels matching Photoshop's composite:
@@ -34,7 +51,8 @@ Tracks what is implemented against [PLAN.md](../PLAN.md) and the measured fideli
 
 ## Known gaps / next
 
-- Adjustment layers are not converted yet (largest fidelity gap) → CSS/SVG filters on wrapped layers below, raster bake otherwise.
+- Adjustments in CMYK/grayscale documents run in RGB on the web (Photoshop uses the document color space); 32-bit documents use linear light. Both are flagged per layer.
+- Hue/saturation master (non-colorize) and color-range edits are approximated; color balance, selective color, photo filter and color lookup are not converted.
 - Bevel/emboss, satin, pattern overlay have no raster source in file-only mode (needs Photoshop UXP or PhotoCraft rasterizer).
 - Font metrics are estimated (0.93/0.24); real metrics via fontkit will tighten baseline placement.
 - Lab color mode PSDs are rejected by ag-psd.
