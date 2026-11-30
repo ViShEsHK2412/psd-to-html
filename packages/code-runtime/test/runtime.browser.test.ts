@@ -48,6 +48,7 @@ const HOST_HTML = `<!doctype html><meta charset="utf-8"><body style="margin:0">
       onConsole: (entries) => log.console.push(...entries),
     });
   };
+  window.resizeHost = (w, h) => { document.getElementById('box').style.cssText = 'width:' + w + 'px;height:' + h + 'px'; };
   // Host frame counter: proves the editor keeps rendering while a sketch is frozen.
   window.hostFrames = 0;
   const tick = () => { window.hostFrames++; requestAnimationFrame(tick); };
@@ -233,6 +234,22 @@ requestAnimationFrame(function f(){ requestAnimationFrame(f); });` });
       const refresh = await page.evaluate(() => new Promise<number>((r) => { let n = 0; const t0 = performance.now(); const f = () => { n++; if (performance.now() - t0 < 1000) requestAnimationFrame(f); else r(n); }; requestAnimationFrame(f); }));
       const fps = (await log()).stats.at(-1)!.fps;
       expect(fps, `refresh ${refresh}`).toBeLessThanOrEqual(Math.max(refresh, 60) * 1.25);
+    }, 30_000);
+  }
+
+  // Every starter template must keep running without errors (the canvas one used to throw on a
+  // negative arc radius about 1.3 s in, so a short smoke test missed it).
+  for (const rt of Object.keys(TEMPLATES) as (keyof typeof TEMPLATES)[]) {
+    it(`the ${rt} template runs for 3 s without errors, at small and large layer sizes`, async () => {
+      if (!needsBrowser()) return;
+      for (const size of [[64, 48], [400, 300]] as const) {
+        await resetLog();
+        await page.evaluate(([w, h]) => (window as unknown as { resizeHost(w: number, h: number): void }).resizeHost(w, h), size);
+        await run({ runtime: rt, code: TEMPLATES[rt].code, props: TEMPLATES[rt].props });
+        await wait(3000);
+        expect((await log()).errors, `${rt} at ${size.join('×')}`).toEqual([]);
+      }
+      await page.evaluate(() => (window as unknown as { resizeHost(w: number, h: number): void }).resizeHost(320, 240));
     }, 30_000);
   }
 

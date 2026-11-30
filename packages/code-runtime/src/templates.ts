@@ -111,11 +111,12 @@ function frame(t) {
   ctx.clearRect(0, 0, innerWidth, innerHeight);
   const n = psdc.props.rings;
   for (let i = 0; i < n; i++) {
-    const r = (i / n) * Math.min(innerWidth, innerHeight) * 0.45;
+    const r = ((i + 1) / n) * Math.min(innerWidth, innerHeight) * 0.45;
     ctx.strokeStyle = \`hsl(\${(t / 20 + i * 24) % 360} 80% 60%)\`;
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(innerWidth / 2, innerHeight / 2, r + Math.sin(t / 400 + i) * 6, 0, Math.PI * 2);
+    // arc() throws on a negative radius: the wobble must never take a small ring below 0
+    ctx.arc(innerWidth / 2, innerHeight / 2, Math.max(0, r + Math.sin(t / 400 + i) * 6), 0, Math.PI * 2);
     ctx.stroke();
   }
   requestAnimationFrame(frame);
