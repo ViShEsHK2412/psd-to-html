@@ -151,6 +151,30 @@ All live in `lab/src/ui/` (the editor will promote them to a shared package).
 | **Category glyph** | 10px shape per category (see color table). | inline SVG |
 | **Empty state** | Keycap icon, 15/600 heading, one sentence of orientation, one primary action (+ optional secondary). | — |
 | **Canvas** | Panel-colored frame with a 20px dot grid, artboard on a checkerboard with `--shadow-artboard`, mono size/zoom label above. | — |
+| **Number field** | Scrubbable row: drag the label (pointer-locked, ew-resize cursor) or type the mono value; ↑/↓ step, Shift ×10, Alt ×0.1. Background steps up while scrubbing. Edits coalesce into one undo step; release/commit seals it. | Base UI `NumberField` (Root, ScrubArea, ScrubAreaCursor, Group, Input) |
+| **Tooltip** | 12px text on `--bg-elevated`, 1px border, menu shadow, optional `kbd`. 500ms open delay, instant between tooltips, scales from the trigger (`var(--transform-origin)`). Never the only source of a name: the trigger keeps its `aria-label`. | Base UI `Tooltip` |
+| **Text area row** | Label above a full-width textarea on `--surface-active`; edits coalesce per field, blur seals the undo step. | `<textarea>` |
+| **On/Off control** | Two-option segmented radio (DialKit toggle), used for visibility and effect enable. | Segmented `kind="radio"` |
+
+### Component sources
+
+Order of preference for any new control:
+
+1. **Native element** styled with tokens (`<button>`, `<select>`, `<input type=range>`, `<textarea>`).
+2. **[Base UI](https://base-ui.com) (`@base-ui/react`, MIT)**: headless and unstyled, so it takes the tokens directly.
+   Use it when the platform lacks the behavior: number scrubbing, tooltips, popovers, menus, dialogs, context menus,
+   comboboxes, scroll areas, toasts. Style its `data-*` state attributes (`data-scrubbing`, `data-starting-style`,
+   `data-ending-style`, `data-instant`, `data-disabled`) and its CSS variables (`--transform-origin`); never import a theme.
+3. **Own component** only for patterns neither covers (segmented pill, layer tree).
+
+### Editing rules (Phase 4 editor)
+
+- Every edit goes through `@psdc/editor-core` (`editor.update(nodeId, { path: value })`); never mutate the document.
+- Continuous inputs (scrub, slider drag, typing) pass a `coalesce` key so one gesture is one undo step;
+  call `editor.seal()` on release or blur.
+- Undo/redo: toolbar buttons with tooltips naming the step ("Undo change opacity"), plus Ctrl/Cmd+Z,
+  Ctrl/Cmd+Shift+Z and Ctrl+Y. Text fields keep their native undo while focused.
+- The preview updates in place (no iframe reload), at most once per frame.
 
 ### Layout of a workspace
 

@@ -29,6 +29,13 @@ Tracks what is implemented against [PLAN.md](../PLAN.md) and the measured fideli
 - Fixed: CSS mask URLs in exports resolved relative to `css/` and were blocked on `file://`; masks are now
   embedded in `css/masks.css` as data URIs (PNG copies stay in `assets/masks/`).
 
+**Phase 4 – Visual editor** ⏳ (started)
+- `@psdc/editor-core`: command-based editing with exact undo/redo, coalesced gestures, text baseline tracking
+  and per-node edited-path tracking for future Photoshop re-import.
+- Design system for all UI in [DESIGN.md](DESIGN.md): Scaena / DialKit language, better-* rules, Base UI components.
+- The lab (local) became the first editor surface: editable position, size, rotation, visibility, opacity, blend mode,
+  text content, font size, letter spacing and effect toggles, with a live in-place preview and undo/redo.
+
 ## Fidelity history
 
 | Date | Change | Overall | Adjustments | Effects | Text |
