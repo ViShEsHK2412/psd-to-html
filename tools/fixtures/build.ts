@@ -20,9 +20,9 @@ function ensureCanvas() {
   );
 }
 
-type Px = { width: number; height: number; data: Uint8ClampedArray };
+export type Px = { width: number; height: number; data: Uint8ClampedArray };
 
-function fill(width: number, height: number, fn: (x: number, y: number) => [number, number, number, number]): Px {
+export function fill(width: number, height: number, fn: (x: number, y: number) => [number, number, number, number]): Px {
   const data = new Uint8ClampedArray(width * height * 4);
   for (let y = 0; y < height; y++)
     for (let x = 0; x < width; x++) {
@@ -37,7 +37,7 @@ function fill(width: number, height: number, fn: (x: number, y: number) => [numb
 }
 
 /** Deterministic pseudo-random noise (mulberry32). */
-function rng(seed: number) {
+export function rng(seed: number) {
   return () => {
     seed |= 0;
     seed = (seed + 0x6d2b79f5) | 0;
@@ -47,18 +47,18 @@ function rng(seed: number) {
   };
 }
 
-function pixelLayer(name: string, left: number, top: number, px: Px, extra: Partial<Layer> = {}): Layer {
+export function pixelLayer(name: string, left: number, top: number, px: Px, extra: Partial<Layer> = {}): Layer {
   return { name, left, top, right: left + px.width, bottom: top + px.height, imageData: px, ...extra };
 }
 
-const px = (value: number) => ({ units: 'Pixels' as const, value });
+export const px = (value: number) => ({ units: 'Pixels' as const, value });
 
-function rectPath(l: number, t: number, r: number, b: number) {
+export function rectPath(l: number, t: number, r: number, b: number) {
   const k = (x: number, y: number) => ({ linked: true, points: [x, y, x, y, x, y] });
   return { open: false, fillRule: 'non-zero' as const, knots: [k(l, t), k(r, t), k(r, b), k(l, b)] };
 }
 
-function ellipsePath(l: number, t: number, r: number, b: number) {
+export function ellipsePath(l: number, t: number, r: number, b: number) {
   const cx = (l + r) / 2;
   const cy = (t + b) / 2;
   const rx = (r - l) / 2;
@@ -80,7 +80,7 @@ function ellipsePath(l: number, t: number, r: number, b: number) {
   };
 }
 
-function shapeLayer(name: string, kind: 'rect' | 'rrect' | 'ellipse', l: number, t: number, r: number, b: number, fillContent: Layer['vectorFill'], extra: Partial<Layer> = {}): Layer {
+export function shapeLayer(name: string, kind: 'rect' | 'rrect' | 'ellipse', l: number, t: number, r: number, b: number, fillContent: Layer['vectorFill'], extra: Partial<Layer> = {}): Layer {
   const radius = kind === 'rrect' ? 24 : 0;
   const path = kind === 'ellipse' ? ellipsePath(l, t, r, b) : rectPath(l, t, r, b);
   return {
@@ -107,7 +107,7 @@ function shapeLayer(name: string, kind: 'rect' | 'rrect' | 'ellipse', l: number,
   };
 }
 
-function textLayer(name: string, text: string, x: number, y: number, size: number, font: string, color: { r: number; g: number; b: number }, extra: Partial<Layer['text']> = {}, layerExtra: Partial<Layer> = {}): Layer {
+export function textLayer(name: string, text: string, x: number, y: number, size: number, font: string, color: { r: number; g: number; b: number }, extra: Partial<Layer['text']> = {}, layerExtra: Partial<Layer> = {}): Layer {
   return {
     name,
     text: {

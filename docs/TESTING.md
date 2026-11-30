@@ -1,0 +1,58 @@
+# Testing
+
+psd-to-html is tested at four levels. All commands run from the repository root.
+
+| Level | Command | What it proves |
+|---|---|---|
+| Unit | `npm test` | Value conversions, importer mapping, emitter output, export structure |
+| Complexity | `npm test` (`tools/stress/complexity.test.ts`) | Every stress scenario at reduced size produces a valid, self-consistent export |
+| Stress | `npm run stress` | Full-size scenarios: timing, memory, output size, correctness |
+| Fidelity | `npm run fidelity -- <file\|dir>` | Pixel similarity between the HTML (rendered in Chrome) and Photoshop's own composite |
+
+`npm run batch -- fixtures/corpus` is an additional smoke test: it converts every real Photoshop file in a folder and summarizes failures and approximation reasons.
+
+## Stress & complexity scenarios
+
+Defined in [`tools/stress/scenarios.ts`](../tools/stress/scenarios.ts); each is deterministic and size-parameterized.
+
+| Scenario | What it pushes |
+|---|---|
+| `many-layers` | Thousands of mixed shape/text/pixel layers in one flat document |
+| `deep-nesting` | Groups nested N levels deep, alternating pass-through/isolated, with opacity |
+| `complex-text` | Hundreds of style runs, multiple paragraphs, box text, CJK, Arabic, emoji, `<script>` and `&` in content, rotation, 2× transform, warp |
+| `effect-heavy` | Every Photoshop layer style enabled on shapes, text and pixel layers, plus fill opacity |
+| `blend-stack` | Full-canvas textures with all 27 blend modes, masks, clipping chains, isolated groups |
+| `edge-cases` | Empty/hidden groups, zero-size, off-canvas, zero opacity, duplicate/empty/unicode/hostile names, vector masks, pattern fills, adjustments, empty text |
+| `huge-canvas` (`--heavy`) | 6000×6000 canvas with three full-size pixel layers and a mask |
+
+Every scenario's output is checked by [`tools/stress/checks.ts`](../tools/stress/checks.ts):
+valid model, one report entry per layer, unique CSS classes, every referenced file exists, no injected
+`<script>`/`</style>`, balanced HTML tags and CSS braces, valid JSON outputs.
+
+### Results (2026-11-30, Windows 11, Node 22)
+
+| Scenario | Size | Layers | PSD | Read | Normalize | Emit | Export | Output | Peak memory | Result |
+|---|---|---|---|---|---|---|---|---|---|---|
+| many-layers | 3,000 | 3,000 | 10.4 MB | 200 ms | 82 ms | 23 ms | 430 ms | 6.4 MB | 133 MB | ✅ |
+| many-layers | 10,000 | 10,000 | 34.2 MB | 643 ms | 198 ms | 70 ms | 813 ms | 21.3 MB | 220 MB | ✅ |
+| deep-nesting | 100 | 201 | 0.2 MB | 17 ms | 11 ms | 2 ms | 87 ms | 1.2 MB | 115 MB | ✅ |
+| deep-nesting | 1,000 | 2,001 | 1.1 MB | 43 ms | 45 ms | 573 ms | 862 ms | 92.5 MB | 226 MB | ✅ |
+| complex-text | 400 runs | 5 | 0.3 MB | 16 ms | 14 ms | 3 ms | 79 ms | 0.2 MB | 54 MB | ✅ |
+| effect-heavy | 300 | 300 | 2.3 MB | 45 ms | 20 ms | 7 ms | 89 ms | 2.4 MB | 58 MB | ✅ |
+| blend-stack | 60 | 65 | 114.6 MB | 177 ms | 257 ms | 1 ms | 4,178 ms | 49.2 MB | 527 MB | ✅ |
+| edge-cases | — | 16 | <0.1 MB | 2 ms | 2 ms | 0 ms | 13 ms | <0.1 MB | — | ✅ |
+| huge-canvas | 6000² | 3 | 213 MB | 678 ms | 953 ms | 1 ms | 7,083 ms | 17.3 MB | 1.83 GB | ✅ |
+
+### Findings
+
+- **No crashes** at any size tested, including 10,000 layers and 1,000-level nesting (no stack overflow).
+- **Export time is dominated by PNG encoding** of large pixel layers (blend-stack, huge-canvas). Candidates: WebP output, worker-parallel encoding.
+- **Output size grows quadratically with nesting depth**: each layer records its full layer path in
+  `composition.json`, `report.json`, `layers.json` and the export README. Negligible at realistic depths (< 30); 92 MB at 1,000 levels.
+- **Memory**: a 6000×6000 document with three full layers peaks at ~1.8 GB in Node. The browser lab will struggle well before that; large files should be converted with the CLI.
+- **Security**: layer names and text are untrusted. Text is HTML-escaped; CSS comments derived from layer names are neutralized (`*/`, `<`, `>`), verified by the edge-case scenario.
+
+## Fidelity baseline
+
+See [PROGRESS.md](PROGRESS.md#fidelity-baseline-2026-11-30). Photoshop-authored test files come from the
+[PhotoCraft corpus](https://github.com/storytold/photocraft-corpus) (`npm run corpus`).

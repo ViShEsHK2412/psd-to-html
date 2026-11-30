@@ -148,7 +148,9 @@ class Emitter {
 
   private rule(selector: string, decls: Decls, comment?: string): void {
     if (!decls.length) return;
-    const head = comment && this.opts.comments ? `/* ${comment.replaceAll('*/', '* /')} */\n` : '';
+    // Layer names are untrusted: neutralize comment terminators and anything that could close a <style> tag.
+    const safe = comment?.replaceAll('*/', '* /').replace(/</g, '‹').replace(/>/g, '›');
+    const head = safe && this.opts.comments ? `/* ${safe} */\n` : '';
     this.rules.push(`${head}${selector} {\n${decls.map(([k, v]) => `  ${k}: ${v};`).join('\n')}\n}`);
   }
 

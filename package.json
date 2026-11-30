@@ -20,7 +20,8 @@
     "corpus": "node --experimental-strip-types --no-warnings tools/fixtures/fetch-corpus.ts",
     "batch": "node --experimental-strip-types --no-warnings tools/cli/batch.ts",
     "inspect": "node --experimental-strip-types --no-warnings tools/cli/inspect.ts",
-    "fidelity": "node --experimental-strip-types --no-warnings tools/cli/fidelity.ts"
+    "fidelity": "node --experimental-strip-types --no-warnings tools/cli/fidelity.ts",
+    "stress": "node --experimental-strip-types --no-warnings --expose-gc --max-old-space-size=8192 tools/stress/run.ts"
   },
   "devDependencies": {
     "@types/node": "26.6.11",
