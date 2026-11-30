@@ -1,0 +1,16 @@
+node_modules/
+dist/
+coverage/
+*.log
+.DS_Store
+Thumbs.db
+.vite/
+.env
+.env.*
+
+# Local testing playground — never committed
+lab/
+
+# Generated output
+out/
+fixtures/generated/

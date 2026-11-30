@@ -1,0 +1,19 @@
+{
+  "name": "psd-to-html",
+  "private": true,
+  "type": "module",
+  "description": "Photoshop (PSD) to structured, editable HTML/CSS compiler",
+  "packageManager": "pnpm@12.21.0",
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "fixtures": "node --experimental-strip-types tools/fixtures/generate.ts",
+    "lab": "pnpm --dir lab dev"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  }
+}
