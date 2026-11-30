@@ -185,36 +185,78 @@ Order of preference for any new control:
   Ctrl/Cmd+Shift+Z and Ctrl+Y. Text fields keep their native undo while focused.
 - The preview updates in place (no iframe reload), at most once per frame.
 
-### CSS source editing
+### CSS and HTML source editing
+
+The CSS and HTML tabs share one editor (same theme, status line and notes list).
 
 | Element | Spec |
 |---|---|
 | Editor | CodeMirror 6 on `--surface`, mono 12/1.6, line numbers in `--text-tertiary`, focus ring like every control, token-based syntax colors (properties `--text-label`, classes `--text-root`, numbers `#8fd3ff`, strings/colors `#f8c46b`, comments `--text-tertiary`). |
-| Status line | One persistent `role="status"` line under the editor: "Applied to N layers.", "No design changes." or "Not applied: fix the syntax error first." (danger color + icon). |
+| Status line | One persistent `role="status"` line under the editor: "Applied N changes.", "No design changes." or "Not applied: fix the error below first." (danger color + icon). |
 | Notes list | Up to 12 items, each with its line number: errors on `--danger-surface`, notes (kept as custom CSS, unknown selector, @-rule not synced) on `--warning-surface`. |
 
 Behavior: changes apply after a 500ms typing pause as one undo step ("Edit CSS"). The editor never
 replaces text the user is editing or text that has errors; design changes flow in when it is idle.
-Mapping rules live in `@psdc/css-sync` (see its header comment).
+Mapping rules live in `@psdc/css-sync` and `@psdc/html-sync` (see their header comments). HTML edits map
+text, semantic tags, attributes, order/grouping and deletions; unbalanced tags block applying.
 
 ### Canvas manipulation
 
+Everything on the canvas is drawn in **screen space** over the preview, so lines stay 1px and
+handles 8px at any zoom, exactly on the layer's edges. The preview itself renders at the zoom
+level (CSS `zoom` inside its document), so text, vectors and effects stay crisp; raster layers
+switch to nearest-neighbour pixels at 200% and above (pixel preview, like Photoshop/Figma).
+
 | Element | Spec |
 |---|---|
-| Selection box | `1.5px` outline in `--selection` (`#3d9bff`); focused: `2px` plus a `4px` `--selection-halo` ring. Cursor `move`. |
-| Resize handles | 8 handles, `8×8px` white squares with a `1px --selection` border and `2px` radius; 24px invisible hit area; resize cursors per direction. Only on image and shape layers (text and groups move only). |
-| Size label | Mono 11px, white on `--selection`, centered `8px` below the box, live during resize. |
-| Snap guides | `1px --guide` (`#ff4d8d`), a color distinct from selection so guides never read as selections. |
-
-All sizes stay constant on screen at any zoom (multiplied by `--inv = 1 / zoom`).
+| Hover outline | `1px --selection` around what a click would select (same rules as the click). Tree hover shows it too. |
+| Selection box | `1px --selection` on the selection's bounds; each layer of a multi-selection also gets a `1px` outline at 60%. |
+| Resize handles | 8 handles, `8×8px` white with `1px --selection` and `2px` radius, 20px hit area. Single image, shape and code layers. |
+| Size label | Mono 11px, white on `--selection`, 6px below the box: W × H in document px, live while dragging. |
+| Snap guides | `1px --guide` (`#ff4d8d`), distinct from selection. |
+| Marquee | `1px --selection` with an 8% `--selection` fill. |
 
 | Gesture | Behavior |
 |---|---|
-| Drag box | Moves 1:1 with the pointer (grab offset kept, pointer capture). Snaps edges and centers to document edges/centers and sibling layers within 5 screen px; **Alt** disables snapping; **Shift** locks to the dominant axis. |
-| Drag handle | Resizes from that edge/corner; edges never cross (min 1px); **Shift** on a corner keeps the aspect ratio. |
-| Keyboard | Tab to the selection box; arrows move 1px, Shift+arrows 10px (the single-pointer alternative required by WCAG 2.5.7). The box's accessible name states the layer, position and keys. |
-| Undo | One gesture (drag, resize, a run of nudges) is one undo step. |
+| Click | Selects in the current context (Figma): outside any group the top-level layer; inside a group (a child is selected) its siblings. Prefers the top-most normal layer under the pointer: backdrops (≥ 90% of the canvas) and blended overlays (textures, light) are looked past; transparent pixels of raster layers and text line gaps don't count. |
+| Double-click / Enter | Into the selected group one level. **Shift+Enter** / **Escape**: the parent. **Tab** / **Shift+Tab**: next / previous sibling. |
+| Ctrl/⌘+click | Deepest layer under the pointer. **Shift+click** toggles. **Alt+click** steps down the stack under the pointer. |
+| Right-click | "Select layer" menu listing every layer under the pointer (top first), the current one marked. |
+| Drag a layer | Moves the selection 1:1 at full frame rate (the preview is moved directly, no re-render), committed on release as one undo step. Snaps to document edges/centers and other layers within 5 screen px; **Alt** disables snapping; **Shift** locks the axis. |
+| Drag on empty canvas | Marquee: layers it touches; **Shift** adds to the selection. |
+| Drag a handle | Resizes; **Shift** on a corner keeps the aspect ratio. |
+| Arrows | Move 1px, **Shift** 10px (keyboard alternative to dragging, WCAG 2.5.7). |
+| Zoom / pan | **Ctrl/⌘+wheel** or pinch zooms at the cursor (2%–6400%); **Space+drag** or middle-drag pans; **Shift+0** 100%, **Shift+1** fit, **Shift+2** selection, **Ctrl/⌘ +/−**. |
 | Motion | None: manipulation tracks the pointer directly; nothing eases after release. |
+
+### Inspector
+
+Figma UI3 order: name (editable) and chips (type, conversion, selector) → **Position** (align
+×6: to the parent, or to the selection's bounds for several layers; X, Y, rotation) → **Layout**
+(W, H, aspect lock) → **Appearance** (visible, locked, opacity, fill opacity, blend, corner
+radius with independent corners) → **Typography** (font, weight, style, size, line height,
+letter spacing, alignment, color, decoration, case, content) → **Fill** (solid / gradient with
+stops) → **Stroke** (color, weight, opacity, inside/center/outside) → **Effects** (eye, name,
+remove; expand for color, opacity, size, angle, distance, spread/choke, position, blend; + adds a
+drop/inner shadow, outer/inner glow, stroke or color overlay) → **CSS**.
+
+Multi-selection shows shared values; differing ones read "Mixed". Number fields scrub (drag the
+label), step with ↑/↓ (Shift ×10, Alt ×0.1) and accept math: `100/2`, `(4+6)*3`, and relative
+`+10`, `*2`, `/4` — applied to each selected layer's own value.
+
+### Color picker
+
+After DialKit's OKLCH control. The row: swatch (opens the picker) · CSS value (type any notation)
+· opacity. The picker, 264px on `--bg-elevated`, scales from the swatch in 150ms:
+
+| Part | Spec |
+|---|---|
+| Format | Hex, RGB, HSL, HWB, OKLCH, OKLab, LCH, Lab, Display P3. The value keeps its notation in the model (`Color.css`) and in the CSS output. |
+| Plane | OKLCH: lightness top→bottom, chroma left→right normalized to the most available at each lightness (the whole field is usable). Gamut toggle sRGB / P3 (P3 canvas on wide-gamut screens). |
+| Tracks | Hue (OKLab-interpolated strip at the current lightness/chroma), opacity over a checkerboard. 14px, round thumbs filled with the color. |
+| Fields | L (%), C, H (°) number fields; the CSS value (Enter applies any notation). |
+| Tools | Eyedropper (Chromium EyeDropper API); document swatches (most used first). |
+| Gamut notice | When the color is outside sRGB (or P3): what screens and bounded formats will show. Never color alone: always text. |
 
 ### Layer operations
 

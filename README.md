@@ -108,6 +108,7 @@ npm run convert -- fixtures/corpus/photoshop/text/paragraph-box-center.psd
 | `npm run fixtures` | Generate synthetic test PSDs into `fixtures/generated/` |
 | `npm test` | Unit and complexity tests (Vitest) |
 | `npm run typecheck` | TypeScript type check |
+| `npm run lab` / `npm run lab:fast` | Local editor playground (`lab/`, not committed): dev server on :5180, or a production build on :5181 for full speed |
 
 Environment: `PSDC_CHROME=<path>` overrides the Chrome executable used by `fidelity`.
 
@@ -219,6 +220,8 @@ packages/
 ├── emit-web/       @psdc/emit-web    model → HTML/CSS/SVG, conversion report, project export
 ├── editor-core/    @psdc/editor-core command-based editing, undo/redo, transactions, layer operations, geometry
 ├── css-sync/       @psdc/css-sync    edited CSS → model edits + preserved custom CSS
+├── html-sync/      @psdc/html-sync   edited HTML → text, tags, attributes, order, grouping, deletions
+├── color/          @psdc/color       every CSS color notation, OKLCH picker math, gamut mapping
 ├── code-runtime/   @psdc/code-runtime isolated p5 / three.js / GLSL sketch runtime, loop guard, watchdog
 └── fidelity/       @psdc/fidelity    headless Chrome render + pixel diff against the PSD composite
 tools/
@@ -239,7 +242,7 @@ The packages are TypeScript source consumed directly (no build step); Node runs 
 ## Testing
 
 ```sh
-npm test                    # 143 unit, complexity, fuzz and real-browser tests
+npm test                    # 173 unit, complexity, fuzz and real-browser tests
 npm run stress              # full-size stress scenarios
 npm run stress -- --heavy   # includes a 6000×6000 canvas (≈2 GB RAM)
 npm run fidelity -- fixtures/corpus
@@ -273,7 +276,7 @@ architecture — is in [PLAN.md](PLAN.md).
 | 1 | PSD inspection and normalization | ✅ |
 | 2 | Core HTML/CSS conversion and export | ✅ first pass |
 | 3 | Visual fidelity: adjustment layers ✅, real font metrics, effect calibration, raster backends | ⏳ in progress |
-| 4 | Visual editor: canvas, layer panel, inspector, CSS editor in sync | ⏳ in progress: editor core, undo/redo, property editing, canvas drag/resize/snap, CSS source sync, layer operations, multi-select, resizable workspace |
+| 4 | Visual editor: canvas, layer panel, inspector, CSS editor in sync | ⏳ in progress: Figma-style canvas and inspector, OKLCH color picker, CSS and HTML source sync, layer operations, multi-select, resizable workspace |
 | 5 | Photoshop synchronization (UXP plugin, incremental re-import, preserving edits) | planned |
 | 6 | Creative coding layers: Three.js, p5.js, Canvas, GLSL | ⏳ started: isolated runtime, code editor, live stats ([details](docs/CREATIVE-CODING.md)) |
 | 7 | Export polish: single-file mode, WebP/AVIF, font embedding | planned |

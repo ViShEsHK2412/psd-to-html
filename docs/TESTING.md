@@ -35,6 +35,30 @@ Measured in the lab (144 Hz display): four sketches at 144 fps each, a 20,000-in
 144 fps while typing in the editor at one frame per keystroke (p95 7.3 ms), zero editor frames over 50 ms.
 See [CREATIVE-CODING.md](CREATIVE-CODING.md).
 
+HTML source sync (`packages/html-sync/test`): every stress scenario round-trips with zero changes; text, tag,
+attribute, reorder, regroup and delete mappings; event handlers and `javascript:` URLs never reach the output;
+unbalanced markup blocks applying with a line number; hostile input never throws; a 200-edit random fuzz
+(deletes, text edits, moves, attributes) keeps the document valid and emittable. This suite found an emitter bug:
+style attributes of text runs with multi-word font families were not escaped.
+
+Colors (`packages/color/test`): every notation parses to the same color, every format round-trips, CSS Color 4
+gamut mapping keeps lightness and hue, rgb() channels clamp, the model bridge keeps exact CSS values, and 2,000
+random OKLCH colors format in all nine notations without NaN. Number-field math and Figma-style selection rules
+have their own unit tests (`packages/editor-core/test`).
+
+### Interaction performance (lab, 144 Hz display, 12-layer poster)
+
+| Interaction | Before | After (dev server) | After (`npm run lab:fast`) |
+|---|---|---|---|
+| Drag a layer on the canvas | 28 ms median, 90 ms p95 | 6.9 ms, 11 ms p95 | 7.0 ms, 11.6 ms p95 |
+| Drag in the color picker plane | — | ~80 ms | 14 ms, 20 ms p95 |
+| Hue track / typing in editors | — | 7 ms | 7 ms |
+
+Fixes: the canvas moves layers directly during a gesture (no React render per pointer event) and commits once
+on release; edits render once (emit in the same render) and the panels use deferred values; the preview patches
+markup only when the HTML changed. The dev server runs React in development mode; `npm run lab:fast` serves a
+production build for daily use.
+
 `npm run batch -- fixtures/corpus` is an additional smoke test: it converts every real Photoshop file in a folder and summarizes failures and approximation reasons.
 
 ## Stress & complexity scenarios

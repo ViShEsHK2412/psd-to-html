@@ -48,6 +48,20 @@ Tracks what is implemented against [PLAN.md](../PLAN.md) and the measured fideli
 - Lab workspace: LeetCode-style resizable panes (live gutters, collapse to rails, maximize/restore,
   remembered layout, keyboard-operable separators), no horizontal scroll at 320px.
 
+- Canvas rebuilt Figma-style: crisp rendering at every zoom (CSS zoom in the preview, pixel preview ≥ 200%),
+  screen-space selection (1px lines, exact alignment), click in context / double-click into groups / deep select /
+  Alt+click and right-click "Select layer" through stacks, marquee, Enter/Shift+Enter/Tab, hover outlines, smart
+  picking (looks past backdrops and blended overlays, ignores transparent pixels and text line gaps), cursor-anchored
+  zoom, Space/middle-drag pan, Shift+0/1/2. Drags run at display rate (direct manipulation, one commit on release).
+- Inspector rebuilt in Figma UI3 order with multi-selection ("Mixed"), math in number fields, align, aspect lock,
+  lock/visibility, fill opacity, per-corner radius, full typography, fill (solid/gradient stops), stroke, and
+  editable effects (add, remove, every parameter).
+- `@psdc/color` and a DialKit-style OKLCH color picker: every CSS notation (incl. OKLCH, Lab, LCH, Display P3),
+  gamut mapping, eyedropper, document swatches; exact values are kept in the model and the CSS output.
+- `@psdc/html-sync`: the HTML tab is an editor; text, semantic tags, attributes, order, grouping and deletions sync
+  back. Layers can carry a semantic element and safe attributes.
+- `npm run lab:fast`: production build of the lab (the tool is personal and localhost-only, so speed comes first).
+
 **Phase 6 – Creative coding** ⏳ (started early, see [CREATIVE-CODING.md](CREATIVE-CODING.md))
 - `@psdc/code-runtime`: p5.js, three.js, GLSL and canvas sketches in sandboxed cross-site iframes (one process
   per code layer), frame meter, watchdog with fresh-site restart, loop guard, pause, dpr cap, WebGL cleanup,
