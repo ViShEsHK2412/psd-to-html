@@ -1,0 +1,16 @@
+{
+  "name": "@psdc/css-sync",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@psdc/model": "*",
+    "css-tree": "3.2.1"
+  },
+  "devDependencies": {
+    "@types/css-tree": "3.2.0"
+  }
+}
