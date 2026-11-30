@@ -1,0 +1,252 @@
+/**
+ * Real-browser tests for the sketch runtime (Chrome via playwright-core, like the fidelity suite).
+ *
+ * The host page is served from http://localhost:<port> and the preview from http://127.0.0.1:<port>
+ * — two different sites — exactly as the lab does, so these tests exercise the real isolation.
+ * Skipped when Chrome is not installed.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createServer, type Server } from 'node:http';
+import { readFileSync } from 'node:fs';
+import { createRequire, stripTypeScriptTypes } from 'node:module';
+import { dirname, join, resolve } from 'node:path';
+import type { Browser, Page } from 'playwright-core';
+import { launchBrowser } from '@psdc/fidelity';
+import { guardLoops, previewPage, PREVIEW_HEADERS, TEMPLATES } from '../src/index.ts';
+
+const require = createRequire(import.meta.url);
+const srcDir = resolve(import.meta.dirname, '../src');
+// Resolve package roots from their main entry (three's exports map hides package.json).
+const pkgRoot = (name: string) => { let d = dirname(require.resolve(name)); while (!d.endsWith(join('node_modules', name))) d = dirname(d); return d; };
+const threeDir = pkgRoot('three');
+const p5Dir = pkgRoot('p5');
+
+let server: Server;
+let port = 0;
+let browser: Browser | undefined;
+let page: Page;
+const consoleErrors: string[] = [];
+
+const HOST_HTML = `<!doctype html><meta charset="utf-8"><body style="margin:0">
+<div id="box" style="width:320px;height:240px"></div>
+<script type="module">
+  import { PreviewHost } from '/src/host.ts';
+  const log = (window.__log = { status: [], stats: [], errors: [], console: [] });
+  window.makeHost = (port, watchdogMs) => {
+    const libOrigin = 'http://127.0.0.1:' + port;
+    window.host?.destroy();
+    window.host = new PreviewHost({
+      container: document.getElementById('box'),
+      // a fresh *.localhost site per generation: a frozen sketch's process is never reused
+      previewUrl: (g) => 'http://sketch-' + g + '.localhost:' + port + '/preview.html',
+      libs: { three: libOrigin + '/lib/three/three.module.js', threeAddons: libOrigin + '/lib/three-addons/', p5: libOrigin + '/lib/p5/p5.min.js' },
+      watchdogMs,
+      onStatus: (s) => log.status.push(s),
+      onStats: (s, i) => log.stats.push({ ...s, contexts: i.contexts }),
+      onError: (e) => log.errors.push(e),
+      onConsole: (entries) => log.console.push(...entries),
+    });
+  };
+  // Host frame counter: proves the editor keeps rendering while a sketch is frozen.
+  window.hostFrames = 0;
+  const tick = () => { window.hostFrames++; requestAnimationFrame(tick); };
+  requestAnimationFrame(tick);
+  window.ready = true;
+</script>`;
+
+function serve(req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) {
+  const url = new URL(req.url ?? '/', 'http://x');
+  const send = (body: string | Buffer, type: string, headers: Record<string, string> = {}) => {
+    res.writeHead(200, { 'content-type': type, ...headers });
+    res.end(body);
+  };
+  const p = url.pathname;
+  if (p === '/host.html') return send(HOST_HTML, 'text/html');
+  if (p.startsWith('/src/') && p.endsWith('.ts')) {
+    const file = join(srcDir, p.slice(5));
+    if (!file.startsWith(srcDir)) return res.writeHead(404).end();
+    return send(stripTypeScriptTypes(readFileSync(file, 'utf8')), 'text/javascript');
+  }
+  if (p === '/preview.html') return send(previewPage(), 'text/html', PREVIEW_HEADERS);
+  const lib = (base: string, rel: string) => {
+    const file = resolve(base, rel);
+    if (!file.startsWith(base)) return res.writeHead(404).end();
+    send(readFileSync(file), 'text/javascript', PREVIEW_HEADERS);
+  };
+  if (p.startsWith('/lib/three/')) return lib(join(threeDir, 'build'), p.slice('/lib/three/'.length));
+  if (p.startsWith('/lib/three-addons/')) return lib(join(threeDir, 'examples/jsm'), p.slice('/lib/three-addons/'.length));
+  if (p === '/lib/p5/p5.min.js') return lib(join(p5Dir, 'lib'), 'p5.min.js');
+  res.writeHead(404).end();
+}
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const log = () => page.evaluate(() => (window as unknown as { __log: { status: string[]; stats: { fps: number; frames: number; contexts: number }[]; errors: { message: string; line: number; kind: string }[]; console: { level: string; text: string }[] } }).__log);
+const resetLog = () => page.evaluate(() => Object.assign((window as unknown as { __log: object }).__log, { status: [], stats: [], errors: [], console: [] }));
+/** Runs a sketch; JS code goes through the loop guard like in the editor unless `raw`. */
+const run = (spec: { runtime: string; code: string; props?: object }, raw = false) =>
+  page.evaluate((s) => (window as unknown as { host: { run(s: object): void } }).host.run(s), raw || spec.runtime === 'glsl' ? spec : { ...spec, code: guardLoops(spec.code).code });
+const until = async (fn: () => Promise<boolean>, ms = 8000) => {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (await fn()) return true;
+    await wait(100);
+  }
+  return false;
+};
+
+beforeAll(async () => {
+  try {
+    browser = await launchBrowser();
+  } catch {
+    browser = undefined;
+    return;
+  }
+  server = createServer(serve);
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  port = (server.address() as { port: number }).port;
+  page = await browser.newPage();
+  page.on('console', (m) => m.type() === 'error' && consoleErrors.push(m.text()));
+  await page.goto(`http://localhost:${port}/host.html`);
+  await page.waitForFunction(() => (window as unknown as { ready?: boolean }).ready);
+  await page.evaluate((p) => (window as unknown as { makeHost(p: number, w: number): void }).makeHost(p, 2000), port);
+}, 60_000);
+
+afterAll(async () => {
+  await browser?.close();
+  server?.close();
+});
+
+describe('sketch runtime in Chrome', () => {
+  const needsBrowser = () => {
+    if (!browser) return false;
+    return true;
+  };
+
+  it('runs the three.js template in an isolated, cross-site iframe and reports frame stats', async () => {
+    if (!needsBrowser()) return;
+    await resetLog();
+    await run({ runtime: 'three', code: TEMPLATES.three.code, props: TEMPLATES.three.props });
+    expect(await until(async () => (await log()).stats.some((s) => s.frames > 20))).toBe(true);
+    const l = await log();
+    expect(l.errors).toEqual([]);
+    expect(l.status).toContain('running');
+    expect(l.stats.at(-1)!.contexts).toBe(1);
+    expect(l.stats.at(-1)!.fps).toBeGreaterThan(10);
+    // The preview really is cross-site and sandboxed (opaque origin).
+    const frame = page.frames().find((f) => /^http:\/\/sketch-\d+\.localhost:\d+\/preview\.html/.test(f.url()));
+    expect(frame).toBeTruthy();
+    expect(await frame!.evaluate(() => origin)).toBe('null');
+  }, 30_000);
+
+  it('keeps the editor rendering while a sketch is frozen, then stops the sketch (watchdog)', async () => {
+    if (!needsBrowser()) return;
+    await resetLog();
+    await run({ runtime: 'canvas', code: `requestAnimationFrame(function f(){ requestAnimationFrame(f); });\nsetTimeout(() => { for (;;) {} }, 800);` }, true);
+    expect(await until(async () => (await log()).stats.length > 0)).toBe(true);
+    const before = await page.evaluate(() => (window as unknown as { hostFrames: number }).hostFrames);
+    await wait(2000); // the sketch is now stuck in an endless loop
+    const after = await page.evaluate(() => (window as unknown as { hostFrames: number }).hostFrames);
+    // Headless Chrome renders at ~60 fps; a shared main thread would give ~0 frames here.
+    expect(after - before).toBeGreaterThan(30);
+    expect(await until(async () => (await log()).status.includes('unresponsive'), 6000)).toBe(true);
+    expect((await log()).errors.at(-1)!.message).toMatch(/stopped responding/);
+    expect(await page.locator('#box iframe').count()).toBe(0);
+
+    // The next run starts on a fresh site (a new process), even though the old one is still stuck.
+    await resetLog();
+    await run({ runtime: 'canvas', code: TEMPLATES.canvas.code, props: TEMPLATES.canvas.props });
+    expect(await until(async () => (await log()).stats.some((s) => s.frames > 5))).toBe(true);
+    expect((await log()).errors).toEqual([]);
+  }, 40_000);
+
+  it('stops a guarded endless loop with a line-numbered error, keeping the process healthy', async () => {
+    if (!needsBrowser()) return;
+    await resetLog();
+    await run({ runtime: 'canvas', code: `let n = 0;
+setTimeout(() => {
+  while (true) { n++; }
+}, 300);
+requestAnimationFrame(function f(){ requestAnimationFrame(f); });` });
+    expect(await until(async () => (await log()).errors.length > 0, 6000)).toBe(true);
+    const l = await log();
+    expect(l.errors[0], JSON.stringify(l.errors)).toMatchObject({ line: 3 });
+    expect(l.errors[0]!.message).toMatch(/endless loop/);
+    expect(l.status).not.toContain('unresponsive');
+    // Frames keep coming after the loop was stopped.
+    const f0 = (await log()).stats.at(-1)?.frames ?? 0;
+    expect(await until(async () => ((await log()).stats.at(-1)?.frames ?? 0) > f0 + 10)).toBe(true);
+  }, 30_000);
+
+  it('reports syntax and runtime errors with the line number in the user code', async () => {
+    if (!needsBrowser()) return;
+    await resetLog();
+    await run({ runtime: 'canvas', code: `const a = 1;\nconst b = 2;\nconst c = ;\n` });
+    expect(await until(async () => (await log()).errors.length > 0)).toBe(true);
+    expect((await log()).errors[0]).toMatchObject({ line: 3, kind: 'syntax' });
+
+    await resetLog();
+    await run({ runtime: 'canvas', code: `let x = 1;\nsetTimeout(() => {\n  missingFunction(x);\n}, 10);\n` });
+    expect(await until(async () => (await log()).errors.length > 0)).toBe(true);
+    expect((await log()).errors[0]).toMatchObject({ line: 3, kind: 'runtime' });
+    expect((await log()).errors[0]!.message).toMatch(/missingFunction/);
+  }, 30_000);
+
+  it('pauses (holding animation frames) and resumes', async () => {
+    if (!needsBrowser()) return;
+    await resetLog();
+    await run({ runtime: 'canvas', code: TEMPLATES.canvas.code, props: TEMPLATES.canvas.props });
+    expect(await until(async () => (await log()).stats.some((s) => s.frames > 10))).toBe(true);
+    await page.evaluate(() => (window as unknown as { host: { pause(): void } }).host.pause());
+    await wait(700);
+    const a = (await log()).stats.at(-1)!.frames;
+    await wait(1100);
+    const b = (await log()).stats.at(-1)!.frames;
+    expect(b - a).toBeLessThanOrEqual(1);
+    expect((await log()).status.at(-1)).toBe('paused');
+    await page.evaluate(() => (window as unknown as { host: { resume(): void } }).host.resume());
+    expect(await until(async () => (await log()).stats.at(-1)!.frames > b + 10)).toBe(true);
+  }, 30_000);
+
+  it('updates props live without reloading', async () => {
+    if (!needsBrowser()) return;
+    await resetLog();
+    await run({ runtime: 'canvas', code: `psdc.onProps((p) => console.log('size=' + p.size));\nrequestAnimationFrame(function f(){ requestAnimationFrame(f); });`, props: { size: 1 } });
+    expect(await until(async () => (await log()).stats.length > 1)).toBe(true);
+    await page.evaluate(() => (window as unknown as { host: { setProps(p: object): void } }).host.setProps({ size: 7 }));
+    expect(await until(async () => (await log()).console.some((c) => c.text === 'size=7'))).toBe(true);
+  }, 30_000);
+
+  it('runs p5 (global mode) and GLSL, and reports GLSL compile errors by line', async () => {
+    if (!needsBrowser()) return;
+    await resetLog();
+    await run({ runtime: 'p5', code: TEMPLATES.p5.code, props: TEMPLATES.p5.props });
+    expect(await until(async () => (await log()).stats.some((s) => s.frames > 10), 15000)).toBe(true);
+    expect((await log()).errors).toEqual([]);
+
+    await resetLog();
+    await run({ runtime: 'glsl', code: TEMPLATES.glsl.code, props: TEMPLATES.glsl.props });
+    expect(await until(async () => (await log()).stats.some((s) => s.frames > 10))).toBe(true);
+    expect((await log()).errors).toEqual([]);
+
+    await resetLog();
+    await run({ runtime: 'glsl', code: `void main() {\n  fragColor = vec4(1.0);\n  oops;\n}\n` });
+    expect(await until(async () => (await log()).errors.length > 0)).toBe(true);
+    expect((await log()).errors[0]).toMatchObject({ line: 3, kind: 'syntax' });
+  }, 40_000);
+
+  it('survives 30 rapid WebGL reloads without exhausting contexts', async () => {
+    if (!needsBrowser()) return;
+    consoleErrors.length = 0;
+    for (let i = 0; i < 30; i++) {
+      await run({ runtime: 'three', code: TEMPLATES.three.code, props: TEMPLATES.three.props });
+      await wait(60);
+    }
+    await resetLog();
+    expect(await until(async () => (await log()).stats.some((s) => s.frames > 5), 15000)).toBe(true);
+    const l = await log();
+    expect(l.errors).toEqual([]);
+    expect(l.stats.at(-1)!.contexts).toBe(1);
+    expect(await page.locator('#box iframe').count()).toBe(1);
+    expect(consoleErrors.filter((e) => /WebGL|context/i.test(e))).toEqual([]);
+  }, 60_000);
+});
