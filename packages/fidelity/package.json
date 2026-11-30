@@ -7,8 +7,8 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@psdc/emit-web": "workspace:*",
-    "@psdc/model": "workspace:*",
+    "@psdc/emit-web": "*",
+    "@psdc/model": "*",
     "fast-png": "8.0.0",
     "pixelmatch": "8.0.0",
     "playwright-core": "1.65.1"

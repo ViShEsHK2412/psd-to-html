@@ -7,7 +7,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@psdc/model": "workspace:*",
+    "@psdc/model": "*",
     "ag-psd": "34.2.3"
   }
 }

@@ -7,10 +7,10 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@psdc/model": "workspace:*",
+    "@psdc/model": "*",
     "fast-png": "8.0.0"
   },
   "devDependencies": {
-    "@psdc/import-psd": "workspace:*"
+    "@psdc/import-psd": "*"
   }
 }
