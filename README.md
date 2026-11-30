@@ -1,34 +1,271 @@
 # psd-to-html
 
-A Photoshop-to-web compiler: it reads a PSD file and rebuilds it as **structured, editable HTML/CSS** —
-real text, CSS gradients/shadows/blend modes, SVG shapes — falling back to raster images only where the
-web cannot reproduce a Photoshop feature, and reporting exactly which layers went which way.
+**A Photoshop-to-web compiler.** It reads a `.psd` file and rebuilds it as structured, editable HTML and CSS:
+real text instead of pictures of text, CSS gradients, shadows and blend modes instead of baked pixels,
+SVG for vector shapes, and the original layer hierarchy as nested elements. Where the web cannot reproduce
+a Photoshop feature, it falls back to Photoshop's own pixels, and it reports exactly which layers went which way.
 
-See [PLAN.md](PLAN.md) for the research, architecture and roadmap.
-
-## Packages
-
-| Package | Purpose |
-|---|---|
-| `@psdc/model` | Composition document model (our own format, independent of PSD) |
-| `@psdc/import-psd` | Reads PSD files with ag-psd and normalizes them into the model |
-| `@psdc/emit-web` | Lowers the model to HTML/CSS/SVG/assets and produces a conversion report |
-| `@psdc/fidelity` | Renders the HTML in headless Chrome and pixel-diffs it against Photoshop's composite |
-
-## Development
-
-```sh
-pnpm install
-pnpm test                         # unit tests
-pnpm typecheck                    # TypeScript
-pnpm fixtures                     # generate synthetic test PSDs into fixtures/generated
-pnpm corpus                       # download 258 Photoshop-authored test PSDs into fixtures/corpus
-
-pnpm convert file.psd [outDir]    # PSD → standalone HTML/CSS project (default out/<name>)
-pnpm batch fixtures/corpus        # convert a folder, summarize categories and failures
-pnpm fidelity <file|folder>       # render in Chrome and pixel-diff against Photoshop's composite
-pnpm inspect file.psd [--full]    # print the raw PSD layer tree
+```
+poster.psd  ──►  index.html + css/ + assets/ + report
 ```
 
-Requires Node 22+, pnpm and Google Chrome (for `fidelity`; override with `PSDC_CHROME`).
-See [docs/PROGRESS.md](docs/PROGRESS.md) for what is implemented and current fidelity numbers.
+> Status: early development. Import, conversion, export, the conversion report and the fidelity harness work
+> on real Photoshop files. The visual editor, Photoshop sync and creative-coding layers are planned —
+> see [Roadmap](#roadmap).
+
+---
+
+## Contents
+
+- [Why](#why)
+- [How it works](#how-it-works)
+- [Quick start](#quick-start)
+- [Commands](#commands)
+- [What a conversion produces](#what-a-conversion-produces)
+- [Photoshop → web mapping](#photoshop--web-mapping)
+- [Accuracy](#accuracy)
+- [Repository layout](#repository-layout)
+- [Testing](#testing)
+- [Design decisions](#design-decisions)
+- [Roadmap](#roadmap)
+
+## Why
+
+Getting a Photoshop design onto the web usually means one of two things:
+
+- **Export a flat image.** It looks right but nothing is editable, searchable or accessible.
+- **Rebuild it by hand.** Slow, and the result rarely matches exactly.
+
+psd-to-html automates the second path and measures how close it gets. It reads the exact values Photoshop
+stores (positions, fonts, colors, gradient stops, effect settings) and translates each one into its web
+equivalent with deterministic rules — no AI in the conversion path, so the same PSD always produces the same code.
+
+## How it works
+
+```
+ PSD bytes
+    │
+    ▼
+ 1. Read        ag-psd parses the file (layers, text engine data, effects, masks, pixels)
+    │
+    ▼
+ 2. Normalize   → composition model: our own JSON document, independent of Photoshop's format
+    │             (packages/model, packages/import-psd)
+    ▼
+ 3. Lower       for each layer choose: native CSS → SVG → raster fallback, and record why
+    │
+    ▼
+ 4. Emit        HTML tree + CSS rules + assets   (packages/emit-web)
+    │
+    ▼
+ 5. Export      organised project folder with README, layer map and report
+    │
+    ▼
+ 6. Verify      render in headless Chrome, pixel-diff against Photoshop's composite   (packages/fidelity)
+```
+
+Every layer ends up in one of five categories:
+
+| Category | Meaning |
+|---|---|
+| **Native** | Reproduced with real HTML/CSS (text, boxes, gradients, shadows, blend modes) |
+| **SVG** | Reproduced with inline SVG (custom vector paths) |
+| **Raster** | An image — the layer *is* pixels, or Photoshop's render was used as a fallback |
+| **Approximated** | Converted, but something was approximated or dropped (reason codes say what) |
+| **Not converted** | Not reproduced yet (e.g. adjustment layers in this version) |
+
+## Quick start
+
+Requirements: **Node.js 22.6+**, **npm**, and **Google Chrome** (only for fidelity checks).
+
+```sh
+git clone https://github.com/ViShEsHK2412/psd-to-html.git
+cd psd-to-html
+npm install
+
+npm run convert -- path/to/design.psd       # → out/design/index.html
+```
+
+Open `out/design/index.html` in a browser. No server or build step is needed.
+
+To try it on real Photoshop files:
+
+```sh
+npm run corpus                               # downloads 258 Photoshop-authored test PSDs (~53 MB)
+npm run convert -- fixtures/corpus/photoshop/text/paragraph-box-center.psd
+```
+
+## Commands
+
+| Command | Description |
+|---|---|
+| `npm run convert -- <file.psd> [outDir]` | Convert a PSD to a standalone project (default `out/<name>/`) and print the report |
+| `npm run fidelity -- <file\|folder>` | Render the result in Chrome, diff it against Photoshop's composite, print similarity and write diff images |
+| `npm run batch -- <folder>` | Convert every PSD in a folder; summarize categories, approximation reasons and failures |
+| `npm run inspect -- <file.psd> [--full]` | Print the raw PSD layer tree (debugging) |
+| `npm run stress [-- --heavy]` | Stress test: huge, deep and complex synthetic documents with timing and memory |
+| `npm run corpus` | Download the PhotoCraft corpus into `fixtures/corpus/` |
+| `npm run fixtures` | Generate synthetic test PSDs into `fixtures/generated/` |
+| `npm test` | Unit and complexity tests (Vitest) |
+| `npm run typecheck` | TypeScript type check |
+
+Environment: `PSDC_CHROME=<path>` overrides the Chrome executable used by `fidelity`.
+
+## What a conversion produces
+
+```
+out/poster/
+├── index.html                  composition markup — groups are nested <div>s, text is real HTML
+├── README.md                   file tree, purpose of each file, full layer map
+├── css/
+│   ├── reset.css               page reset
+│   ├── fonts.css               web font imports + list of fonts used
+│   ├── tokens.css              canvas size and font stacks as custom properties
+│   └── composition.css         one rule per layer, in stacking order, commented with its Photoshop path
+├── js/
+│   └── fit.js                  optional: scales the design down on small screens
+├── assets/
+│   ├── images/<group>/<layer>.png      pixel layers, folders mirror Photoshop groups
+│   ├── masks/<group>/<layer>.png       layer masks (CSS mask-image)
+│   └── fallbacks/<group>/<layer>.png   Photoshop renders for layers CSS can't reproduce
+├── data/
+│   ├── composition.json        the editable composition model
+│   ├── report.json             conversion report
+│   └── layers.json             layer → CSS selector → category → files
+└── reference/
+    ├── photoshop-composite.png Photoshop's own render, for comparison
+    └── report.html             human-readable conversion report
+```
+
+A rule in `composition.css` looks like this:
+
+```css
+/* Content / Hero Photo · image · raster */
+.hero-photo {
+  left: 120px;
+  top: 110px;
+  width: 300px;
+  height: 300px;
+  filter: drop-shadow(12px 20.78px 24px rgb(0 0 0 / 0.45));
+  mask-image: url("assets/masks/content/hero-photo.png");
+  …
+}
+```
+
+**Layout strategy.** Posters and graphic compositions keep their exact design size. Every layer is
+positioned relative to its parent group (not the whole document), so moving a group in CSS moves its
+contents — the code reads as a hierarchy, not as thousands of absolute coordinates. Stacking follows DOM
+order. `js/fit.js` scales the whole composition down on small screens without changing the layout.
+
+## Photoshop → web mapping
+
+| Photoshop | Web output |
+|---|---|
+| Layer groups | Nested `<div>`; pass-through groups stay non-isolating, others get `isolation: isolate` |
+| Text layers | `<h1>`/`<p>` with `<span>` per style run, positioned by baseline; font, size, tracking, leading, color, caps, underline, alignment, rotation |
+| Rectangle / rounded rectangle / ellipse | `<div>` with `background` and `border-radius` |
+| Custom vector shapes | Inline `<svg><path>` with fill rule, stroke, gradient |
+| Solid / gradient fills | `background-color`, `linear-gradient`, `radial-gradient`, `conic-gradient`; midpoints become CSS color hints |
+| Pixel layers, smart objects | `<img>` with the layer's pixels |
+| Opacity / fill opacity | `opacity`; fill opacity applied to content color only, so effects keep full strength |
+| Blend modes | `mix-blend-mode` (16 exact modes); Photoshop-only modes use the closest mode and are flagged |
+| Drop / inner shadow | `box-shadow`, `text-shadow`, or `filter: drop-shadow()` depending on layer type |
+| Outer / inner glow | Zero-offset shadows |
+| Stroke | `box-shadow` rings, `outline`, `-webkit-text-stroke`, or SVG stroke |
+| Color / gradient overlay | Fill replacement or layered `background-image` (`background-clip: text` for text) |
+| Layer masks | `mask-image` with an alpha PNG |
+| Vector masks | `clip-path: path(...)` |
+| Clipping masks | CSS mask built from the base layer's pixels or shape |
+| Warped text, text on path, pattern fills | Raster fallback from Photoshop's own render |
+| Bevel & emboss, satin, pattern overlay | Reported (need the Photoshop or PhotoCraft raster backend — planned) |
+| Adjustment layers | Reported as not converted (CSS/SVG filters planned next) |
+
+## Accuracy
+
+Measured with `npm run fidelity` against Photoshop's own render of each file, as the share of matching pixels
+(pixelmatch threshold 0.1), on the [PhotoCraft corpus](https://github.com/storytold/photocraft-corpus):
+
+| Corpus folder | Files | Mean similarity |
+|---|---|---|
+| Text | 56 | 96.6% |
+| Smart filters | 30 | 97.8% |
+| Layer comps | 4 | 97.8% |
+| Layer effects | 37 | 85.7% |
+| Adjustment layers | 111 | 69.7% |
+| **All** | **238** | **82.6%** |
+
+Details and history: [docs/PROGRESS.md](docs/PROGRESS.md).
+
+## Repository layout
+
+```
+packages/
+├── model/          @psdc/model       composition document model, tree helpers, validation
+├── import-psd/     @psdc/import-psd  PSD → model (colors, blend modes, gradients, paths, text, effects, masks)
+├── emit-web/       @psdc/emit-web    model → HTML/CSS/SVG, conversion report, project export
+└── fidelity/       @psdc/fidelity    headless Chrome render + pixel diff against the PSD composite
+tools/
+├── cli/            convert, batch, fidelity, inspect
+├── fixtures/       synthetic PSD builder, corpus downloader
+└── stress/         stress scenarios, output checks, complexity tests
+docs/
+├── PROGRESS.md     implemented phases, fidelity baseline, known gaps
+└── TESTING.md      test levels, stress scenarios and measured results
+PLAN.md             research report and full architecture plan
+```
+
+The packages are TypeScript source consumed directly (no build step); Node runs the CLIs with
+`--experimental-strip-types`, Vitest runs the tests.
+
+## Testing
+
+```sh
+npm test                    # 46 unit + complexity tests
+npm run stress              # full-size stress scenarios
+npm run stress -- --heavy   # includes a 6000×6000 canvas (≈2 GB RAM)
+npm run fidelity -- fixtures/corpus
+```
+
+No crashes up to 10,000 layers, 1,000-level group nesting and a 6000×6000 canvas. Scenarios, checks and
+results: [docs/TESTING.md](docs/TESTING.md).
+
+## Design decisions
+
+- **Own document model.** Photoshop's structure is an import format, not the internal representation.
+  The model describes visual intent, so the emitter, the planned editor and other importers share one format.
+- **Deterministic rules, no AI in the conversion path.** Exact values are translated with formulas;
+  every approximation is explicit and reported. AI may later *suggest* names or structure, never convert.
+- **Measure, don't guess.** Fidelity is a number from a real browser render compared with Photoshop's
+  render, tracked over time.
+- **ag-psd as the parser** (MIT, actively maintained, the most complete JavaScript PSD reader), pinned to an
+  exact version and isolated behind `@psdc/import-psd` because it releases major versions often.
+- **npm workspaces** for the monorepo: one lockfile, standard tooling, internal packages linked by npm.
+- **TypeScript without a build step.** Erasable-only syntax (`erasableSyntaxOnly`) so Node can run the
+  sources directly.
+
+The full research behind these choices — every repository evaluated, licenses, reuse decisions and
+architecture — is in [PLAN.md](PLAN.md).
+
+## Roadmap
+
+| Phase | Scope | Status |
+|---|---|---|
+| 0 | Foundations, fixtures, fidelity harness | ✅ |
+| 1 | PSD inspection and normalization | ✅ |
+| 2 | Core HTML/CSS conversion and export | ✅ first pass |
+| 3 | Visual fidelity: adjustment layers, real font metrics, effect calibration, raster backends | ⏳ next |
+| 4 | Visual editor: canvas, layer panel, inspector, CSS editor in sync | planned |
+| 5 | Photoshop synchronization (UXP plugin, incremental re-import, preserving edits) | planned |
+| 6 | Creative coding layers: Three.js, p5.js, Canvas, GLSL | planned |
+| 7 | Export polish: single-file mode, WebP/AVIF, font embedding | planned |
+
+## Acknowledgements
+
+- [ag-psd](https://github.com/Agamnentzar/ag-psd) (MIT) — PSD parsing
+- [PhotoCraft corpus](https://github.com/storytold/photocraft-corpus) (MIT/Apache-2.0) — Photoshop-authored test files
+- [pixelmatch](https://github.com/mapbox/pixelmatch) (ISC), [fast-png](https://github.com/image-js/fast-png) (MIT),
+  [Playwright](https://github.com/microsoft/playwright) (Apache-2.0)
+
+## License
+
+No license has been chosen yet; all rights reserved by the author until one is added.
