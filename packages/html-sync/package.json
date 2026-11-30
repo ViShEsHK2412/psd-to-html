@@ -1,0 +1,12 @@
+{
+  "name": "@psdc/html-sync",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": {
+    "@psdc/model": "*",
+    "@psdc/emit-web": "*",
+    "parse5": "8.1.1"
+  }
+}
