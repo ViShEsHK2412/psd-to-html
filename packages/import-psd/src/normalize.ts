@@ -185,6 +185,9 @@ class Context {
 
     if (layer.text) {
       node = this.textNode(base, layer, layerBounds);
+      // Text without rendered pixels (e.g. generated files) has empty layer bounds: estimate the
+      // box from the baseline, sizes and content so the layer has real geometry to edit.
+      if (layerBounds.right <= layerBounds.left || layerBounds.bottom <= layerBounds.top) bounds = estimateTextBounds((node as TextNode).text) ?? layerBounds;
     } else if (layer.adjustment) {
       const adj: AdjustmentNode = {
         ...base,
@@ -362,4 +365,20 @@ function descriptorHash(layer: Layer): string {
   const { children, canvas, imageData, rawData, mask, realMask, ...rest } = layer;
   const maskInfo = mask ? { ...mask, imageData: undefined, canvas: undefined } : undefined;
   return hashString(JSON.stringify({ ...rest, mask: maskInfo, childCount: children?.length }));
+}
+
+/** Approximate text box (document px) from the first baseline, run sizes and line lengths. */
+export function estimateTextBounds(text: TextNode['text']): Bounds | undefined {
+  const b = text.baseline;
+  if (!b || !text.content) return undefined;
+  const size = Math.max(...text.runs.map((r) => r.fontSize), 1);
+  const lead = Math.max(...text.runs.map((r) => r.lineHeight ?? r.fontSize * 1.2), size);
+  const lines = text.content.split(/\r\n|\r|\n/);
+  const longest = Math.max(...lines.map((l) => l.length), 1);
+  const track = 1 + (text.runs[0]?.letterSpacing ?? 0) / 0.55;
+  const width = Math.round(longest * size * 0.55 * track);
+  const align = text.paragraph.align;
+  const left = align === 'center' ? b.x - width / 2 : align === 'right' ? b.x - width : b.x;
+  const top = b.y - size * 0.8;
+  return { left: Math.round(left), top: Math.round(top), right: Math.round(left + width), bottom: Math.round(top + size * 0.8 + (lines.length - 1) * lead + size * 0.25) };
 }
