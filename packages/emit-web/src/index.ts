@@ -2,3 +2,4 @@ export { emitDocument, DEFAULT_METRICS, type EmitOptions, type EmitResult, type 
 export { exportProject, htmlPage, googleFontLinks, encodeAssetPng, BASE_CSS, RESET_CSS, FIT_JS, type ExportedProject, type ExportOptions, type HtmlPageOptions, type LayerRow } from './export.ts';
 export { formatReport, categoryLabel, type ConversionReport, type ReportEntry, type ReportCategory } from './report.ts';
 export * from './values.ts';
+export { lowerAdjustment, levelsLut, curveLut, exposureLut, posterizeLut, brightnessContrastLut, type AdjustmentLowering } from './adjustments.ts';

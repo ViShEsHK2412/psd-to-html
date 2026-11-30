@@ -12,6 +12,7 @@ import {
   type TextNode,
   type TextRun,
 } from '@psdc/model';
+import { lowerAdjustment } from './adjustments.ts';
 import type { ConversionReport, ReportCategory, ReportEntry } from './report.ts';
 import {
   boxShadow,
@@ -36,6 +37,13 @@ export interface FontMetrics {
 export interface EmitOptions {
   /** URL used for an asset in the generated markup/CSS. Default: the asset's `path`. */
   assetUrl?: (assetId: string, asset: Asset) => string;
+  /**
+   * URL used for an asset inside CSS mask-image. Default: assetUrl. Exports use data URIs here,
+   * because browsers refuse mask images loaded from file:// (masks are CORS fetches).
+   */
+  maskAssetUrl?: (assetId: string, asset: Asset) => string;
+  /** put mask-image declarations in a separate stylesheet (EmitResult.maskCss). Default false. */
+  separateMaskCss?: boolean;
   /** add data-node="<id>" attributes (needed by the editor). Default true. */
   dataAttributes?: boolean;
   /** emit hidden layers with display:none (true) or drop them (false). Default true. */
@@ -64,6 +72,8 @@ export interface EmitResult {
   stageClass: string;
   /** node id → CSS class used for it */
   classes: Record<string, string>;
+  /** mask-image rules, when separateMaskCss is set (otherwise empty) */
+  maskCss: string;
 }
 
 type Decls = [string, string][];
@@ -85,9 +95,11 @@ class Emitter {
   private rules: string[] = [];
   private entries: ReportEntry[] = [];
   private classes: Record<string, string> = {};
+  private svgFilters: string[] = [];
+  private maskRules: string[] = [];
   private used = new Set<string>();
   private fonts = new Map<string, Set<string>>();
-  private readonly opts: Required<Omit<EmitOptions, 'fontMetrics'>> & Pick<EmitOptions, 'fontMetrics'>;
+  private readonly opts: Required<Omit<EmitOptions, 'fontMetrics' | 'maskAssetUrl'>> & Pick<EmitOptions, 'fontMetrics' | 'maskAssetUrl'>;
 
   private readonly doc: CompositionDocument;
 
@@ -99,6 +111,8 @@ class Emitter {
       includeHidden: options.includeHidden ?? true,
       fallbackFont: options.fallbackFont ?? 'sans-serif',
       comments: options.comments ?? false,
+      separateMaskCss: options.separateMaskCss ?? false,
+      maskAssetUrl: options.maskAssetUrl,
       fontMetrics: options.fontMetrics,
     };
   }
@@ -122,9 +136,16 @@ class Emitter {
     this.rule(`.${stageClass} *`, [['box-sizing', 'border-box'], ['margin', '0']]);
     this.rule(`.${stageClass} > *, .${stageClass} .psdc-group > *`, [['position', 'absolute']]);
 
-    const inner = isContainer(stage) ? stage.children.map((c) => this.node(c, 1)).filter(Boolean).join('\n') : '';
+    const children = isContainer(stage) ? stage.children.map((c) => this.node(c, 1)).filter(Boolean) : [];
+    if (this.svgFilters.length) {
+      // Adjustment layers must not recolor the page behind the composition.
+      stageDecls.push(['filter', 'opacity(1)']);
+      this.rules[0] = this.rules[0]!.replace(/\n\}$/, `\n  filter: opacity(1);\n}`);
+      this.rule(`.${stageClass} > .psdc-filters`, [['position', 'absolute'], ['width', '0'], ['height', '0'], ['overflow', 'hidden']]);
+      children.unshift(`  <svg class="psdc-filters" width="0" height="0" aria-hidden="true" focusable="false"><defs>\n    ${this.svgFilters.join('\n    ')}\n  </defs></svg>`);
+    }
     const attrs = this.attrs(stage);
-    const html = `<div class="${stageClass}"${attrs}>\n${inner}\n</div>`;
+    const html = `<div class="${stageClass}"${attrs}>\n${children.join('\n')}\n</div>`;
 
     const fonts: Record<string, string[]> = {};
     for (const [family, set] of this.fonts) fonts[family] = [...set].sort();
@@ -137,6 +158,7 @@ class Emitter {
       fonts,
       stageClass,
       classes: this.classes,
+      maskCss: this.maskRules.length ? `${this.maskRules.join('\n\n')}\n` : '',
     };
   }
 
@@ -152,6 +174,13 @@ class Emitter {
     const safe = comment?.replaceAll('*/', '* /').replace(/</g, '‹').replace(/>/g, '›');
     const head = safe && this.opts.comments ? `/* ${safe} */\n` : '';
     this.rules.push(`${head}${selector} {\n${decls.map(([k, v]) => `  ${k}: ${v};`).join('\n')}\n}`);
+  }
+
+  private maskUrl(assetId: string): string {
+    const asset = this.doc.assets[assetId];
+    if (!asset) return '';
+    this.used.add(assetId);
+    return (this.opts.maskAssetUrl ?? this.opts.assetUrl)(assetId, asset);
   }
 
   private url(assetId: string): string {
@@ -197,12 +226,27 @@ class Emitter {
       case 'text':
         markup = this.text(node, cls, decls, low, indent);
         break;
-      case 'adjustment':
-        low.category = 'unsupported';
-        low.reasons.push(`adjustment:${node.kind}`);
-        markup = `${indent}<!-- adjustment layer "${escapeHtml(node.name)}" (${escapeHtml(node.kind)}) not yet converted -->`;
-        this.report(node, low);
-        return markup;
+      case 'adjustment': {
+        const adj = lowerAdjustment(node.kind, node.params, `${cls}-filter`);
+        if (!adj) {
+          low.category = 'unsupported';
+          low.reasons.push(`adjustment:${node.kind}`);
+          markup = `${indent}<!-- adjustment layer "${escapeHtml(node.name)}" (${escapeHtml(node.kind)}) has no web equivalent yet -->`;
+          this.report(node, low);
+          return markup;
+        }
+        // The element covers the adjustment's area; backdrop-filter recolors everything behind it.
+        decls.push(...this.box(node), ['pointer-events', 'none'], ['-webkit-backdrop-filter', adj.backdropFilter], ['backdrop-filter', adj.backdropFilter]);
+        if (adj.svgFilter) this.svgFilters.push(adj.svgFilter);
+        low.reasons.push(...adj.reasons);
+        if (node.blendMode !== 'normal' && node.blendMode !== 'pass-through') low.reasons.push(`adjustment:blend-${node.blendMode}-ignored`);
+        // Photoshop applies adjustments in the document's color space; browsers work in RGB.
+        const mode = this.doc.sources.psd?.colorMode;
+        if (mode && mode !== 'RGB') low.reasons.push(`adjustment:applied-in-rgb-not-${mode.toLowerCase()}`);
+        if ((this.doc.sources.psd?.bitDepth ?? 8) === 32) low.reasons.push('adjustment:32-bit-document-uses-linear-light');
+        markup = `${indent}<div class="${cls}"${this.attrs(node)} aria-hidden="true"></div>`;
+        break;
+      }
       case 'code':
         decls.push(...this.box(node));
         markup = `${indent}<div class="${cls}"${this.attrs(node)} data-code="${escapeHtml(node.runtime)}:${escapeHtml(node.entry)}"></div>`;
@@ -211,7 +255,7 @@ class Emitter {
         return '';
     }
 
-    this.common(node, decls, low);
+    this.common(node, cls, decls, low);
     if (low.reasons.length && low.category !== 'unsupported') low.category = 'approximated';
     const layerPath = node.source?.kind === 'psd' ? node.source.path.join(' / ') : node.name;
     this.rule(`.${cls}`, decls, `${layerPath} · ${node.type} · ${low.category}`);
@@ -230,7 +274,7 @@ class Emitter {
   }
 
   /** Opacity, blend mode, visibility, transform, masks and clipping — shared by all node types. */
-  private common(node: Node, decls: Decls, low: Lowering): void {
+  private common(node: Node, cls: string, decls: Decls, low: Lowering): void {
     // Fill opacity can only be folded into opacity when nothing else (effects) is drawn.
     let opacity = node.opacity;
     if (node.type === 'image' && node.fillOpacity < 1) {
@@ -239,7 +283,7 @@ class Emitter {
     }
     if (opacity < 1) decls.push(['opacity', String(round(opacity, 3))]);
 
-    if (node.blendMode !== 'normal' && node.blendMode !== 'pass-through') {
+    if (node.blendMode !== 'normal' && node.blendMode !== 'pass-through' && node.type !== 'adjustment') {
       const blend = cssBlendMode(node.blendMode);
       if (blend.value !== 'normal') decls.push(['mix-blend-mode', blend.value]);
       if (!blend.exact) low.reasons.push(`blend:${node.blendMode}→${blend.value}`);
@@ -259,7 +303,7 @@ class Emitter {
     const maskLayers: { image: string; position: string; size: string }[] = [];
     if (node.mask?.type === 'raster') {
       const m = node.mask;
-      maskLayers.push({ image: `url("${this.url(m.assetId)}")`, position: `${px(m.x)} ${px(m.y)}`, size: `${px(m.width)} ${px(m.height)}` });
+      maskLayers.push({ image: `url("${this.maskUrl(m.assetId)}")`, position: `${px(m.x)} ${px(m.y)}`, size: `${px(m.width)} ${px(m.height)}` });
       const coversNode = m.x <= 0 && m.y <= 0 && m.x + m.width >= node.width && m.y + m.height >= node.height;
       if (m.defaultColor > 0 && !coversNode) low.reasons.push('mask:inverted-default-color');
       if (m.feather) low.reasons.push('mask:feather-not-applied');
@@ -274,8 +318,12 @@ class Emitter {
       const join = (k: 'image' | 'position' | 'size') => maskLayers.map((l) => l[k]).join(', ');
       const repeat = maskLayers.map(() => 'no-repeat').join(', ');
       for (const prefix of ['-webkit-', '']) {
-        decls.push([`${prefix}mask-image`, join('image')], [`${prefix}mask-position`, join('position')], [`${prefix}mask-size`, join('size')], [`${prefix}mask-repeat`, repeat]);
+        decls.push([`${prefix}mask-position`, join('position')], [`${prefix}mask-size`, join('size')], [`${prefix}mask-repeat`, repeat]);
       }
+      const images: Decls = [['-webkit-mask-image', join('image')], ['mask-image', join('image')]];
+      if (this.opts.separateMaskCss) {
+        this.maskRules.push(`.${cls} {\n${images.map(([k, v]) => `  ${k}: ${v};`).join('\n')}\n}`);
+      } else decls.push(...images);
       if (maskLayers.length > 1) decls.push(['-webkit-mask-composite', 'source-in'], ['mask-composite', 'intersect']);
     }
   }
@@ -297,7 +345,7 @@ class Emitter {
     const position = `${px(base.x - node.x)} ${px(base.y - node.y)}`;
     const size = `${px(base.width)} ${px(base.height)}`;
     if (base.type === 'image') {
-      return { image: `url("${this.url(base.assetId)}")`, position, size };
+      return { image: `url("${this.maskUrl(base.assetId)}")`, position, size };
     }
     if (base.type === 'shape') {
       return { image: `url("${shapeMaskDataUrl(base)}")`, position, size };
@@ -305,7 +353,7 @@ class Emitter {
     const render = base.meta?.renderAssetId;
     if (typeof render === 'string' && this.doc.assets[render]) {
       low.reasons.push(`clip:${base.type}-base-uses-raster`);
-      return { image: `url("${this.url(render)}")`, position, size };
+      return { image: `url("${this.maskUrl(render)}")`, position, size };
     }
     low.reasons.push(`clip:${base.type}-base-unsupported`);
     return undefined;
@@ -320,6 +368,9 @@ class Emitter {
     else if (node.opacity < 1) low.reasons.push('group:pass-through-with-opacity-isolates');
     const fx = this.effects(node, 'filter');
     if (fx.filters.length) decls.push(['filter', fx.filters.join(' ')]);
+    // An isolated group limits its adjustment layers to its own contents: making it a
+    // "backdrop root" (any filter does) stops backdrop-filter from reaching layers below the group.
+    else if (!passThrough && this.hasAdjustmentChild(node)) decls.push(['filter', 'opacity(1)']);
     low.reasons.push(...fx.reasons);
     low.notes.push(...fx.notes);
     const children = node.children.map((c) => this.node(c, depth + 1)).filter(Boolean).join('\n');
@@ -532,6 +583,10 @@ class Emitter {
     for (const run of t.runs) this.useFont(run);
     const tag = this.isHeading(node) ? 'h1' : 'p';
     return `${indent}<${tag} class="${cls}"${this.attrs(node)}>${body}</${tag}>`;
+  }
+
+  private hasAdjustmentChild(node: Node): boolean {
+    return isContainer(node) && node.children.some((c) => this.doc.nodes[c]?.type === 'adjustment' && this.doc.nodes[c]!.visible);
   }
 
   /** The largest text on the stage becomes the h1; everything else is a paragraph. */

@@ -149,6 +149,10 @@ describe('poster fixture end to end', () => {
     expect(html).not.toContain('data-node=');
     expect(files.get('css/fonts.css')).toContain('fonts.googleapis.com/css2?family=Anton');
     expect(files.get('css/composition.css')).toContain('/* Content / Hero Photo · image · raster */');
+    // masks are embedded (file:// blocks CSS mask files) and kept out of composition.css
+    expect(files.get('css/composition.css')).not.toContain('mask-image');
+    expect(files.get('css/masks.css')).toMatch(/\.hero-photo \{\n {2}-webkit-mask-image: url\("data:image\/png;base64,/);
+    expect(html).toContain('<link rel="stylesheet" href="css/masks.css">');
 
     const layers = JSON.parse(files.get('data/layers.json') as string);
     expect(layers.find((l: { path: string }) => l.path === 'Content / Hero Photo')).toMatchObject({

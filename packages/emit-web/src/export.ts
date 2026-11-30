@@ -20,6 +20,15 @@ export function encodeAssetPng(asset: ImageAsset): Uint8Array {
   return encode({ width: asset.width, height: asset.height, data: asset.rgba, channels: 4, depth: 8 });
 }
 
+/** Base64 for both Node and browsers. */
+export function toBase64(bytes: Uint8Array): string {
+  const B = (globalThis as { Buffer?: { from(b: Uint8Array): { toString(enc: string): string } } }).Buffer;
+  if (B) return B.from(bytes).toString('base64');
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
 /** One stylesheet URL per family so a single unknown family can't break the others. */
 export function googleFontLinks(fonts: Record<string, string[]>): string[] {
   const links: string[] = [];
@@ -48,6 +57,8 @@ export interface HtmlPageOptions {
   googleFonts?: boolean;
   /** include js/fit.js to scale the composition down on small screens (default true, ignored when inlineCss) */
   fit?: boolean;
+  /** link css/masks.css (set automatically by exportProject when masks exist) */
+  masksCss?: boolean;
   /** extra markup appended to <head> */
   head?: string;
 }
@@ -102,6 +113,7 @@ export function htmlPage(result: EmitResult, opts: HtmlPageOptions = {}): string
       '<link rel="stylesheet" href="css/tokens.css">',
       '<link rel="stylesheet" href="css/composition.css">',
     );
+    if (opts.masksCss) head.push('<link rel="stylesheet" href="css/masks.css">');
     if (opts.fit !== false) head.push('<script src="js/fit.js" defer></script>');
   }
   if (opts.head) head.push(opts.head);
@@ -163,11 +175,27 @@ export function exportProject(doc: CompositionDocument, opts: ExportOptions = {}
     comments: true,
     ...opts.emit,
     assetUrl: (id, asset) => assetPaths[id] ?? ('path' in asset ? asset.path : ''),
+    // Masks are embedded: browsers block CSS mask images loaded from file://.
+    separateMaskCss: true,
+    maskAssetUrl: (_id, asset) => (asset.kind === 'font' ? '' : `data:image/png;base64,${toBase64(encodeAssetPng(asset))}`),
   });
   const title = opts.page?.title ?? doc.name;
   const files = new Map<string, string | Uint8Array>();
 
-  files.set('index.html', htmlPage(result, { ...opts.page, title, inlineCss: false }));
+  const hasMasks = result.maskCss.length > 0;
+  files.set('index.html', htmlPage(result, { ...opts.page, title, inlineCss: false, masksCss: hasMasks }));
+  if (hasMasks) {
+    files.set(
+      'css/masks.css',
+      `/*
+ * masks.css — layer and clipping masks, embedded as data URIs.
+ * Browsers refuse CSS mask images loaded from disk (file://), so the PNGs in assets/masks/
+ * are inlined here to keep the page working without a server. Edit the PNGs, re-export to update.
+ */
+
+${result.maskCss}`,
+    );
+  }
   files.set('css/reset.css', RESET_CSS);
   files.set('css/fonts.css', fontsCss(result, opts.page?.googleFonts !== false));
   files.set('css/tokens.css', tokensCss(doc, result));
@@ -307,6 +335,7 @@ ${tree}
 | \`css/fonts.css\` | Web font imports and the list of fonts used. |
 | \`css/tokens.css\` | Canvas size and font stacks as CSS custom properties. |
 | \`css/composition.css\` | One rule per layer in stacking order, each commented with its Photoshop layer path. |
+| \`css/masks.css\` | Layer and clipping masks as embedded images (only when the design uses masks). |
 | \`js/fit.js\` | Optional: scales the design down on small screens. Delete it to always show 100%. |
 | \`assets/images/\` | Pixel layers, in folders that mirror the Photoshop groups. |
 | \`assets/masks/\` | Layer masks (alpha PNGs used with CSS \`mask-image\`). |
