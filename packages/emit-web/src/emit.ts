@@ -44,6 +44,8 @@ export interface EmitOptions {
   fontMetrics?: (family: string) => FontMetrics | undefined;
   /** generic fallback appended to every font-family. Default "sans-serif". */
   fallbackFont?: string;
+  /** precede each layer rule with a comment naming its Photoshop layer path. Default false. */
+  comments?: boolean;
 }
 
 /** Typical ascender/descender for Latin text faces; replaced by real metrics once fonts are resolved. */
@@ -60,6 +62,8 @@ export interface EmitResult {
   fonts: Record<string, string[]>;
   /** stage class name */
   stageClass: string;
+  /** node id → CSS class used for it */
+  classes: Record<string, string>;
 }
 
 type Decls = [string, string][];
@@ -80,6 +84,7 @@ class Emitter {
   private slugs = new SlugRegistry();
   private rules: string[] = [];
   private entries: ReportEntry[] = [];
+  private classes: Record<string, string> = {};
   private used = new Set<string>();
   private fonts = new Map<string, Set<string>>();
   private readonly opts: Required<Omit<EmitOptions, 'fontMetrics'>> & Pick<EmitOptions, 'fontMetrics'>;
@@ -93,6 +98,7 @@ class Emitter {
       dataAttributes: options.dataAttributes ?? true,
       includeHidden: options.includeHidden ?? true,
       fallbackFont: options.fallbackFont ?? 'sans-serif',
+      comments: options.comments ?? false,
       fontMetrics: options.fontMetrics,
     };
   }
@@ -130,6 +136,7 @@ class Emitter {
       usedAssets: [...this.used],
       fonts,
       stageClass,
+      classes: this.classes,
     };
   }
 
@@ -139,9 +146,10 @@ class Emitter {
     return this.opts.dataAttributes ? ` data-node="${escapeHtml(node.id)}"` : '';
   }
 
-  private rule(selector: string, decls: Decls): void {
+  private rule(selector: string, decls: Decls, comment?: string): void {
     if (!decls.length) return;
-    this.rules.push(`${selector} {\n${decls.map(([k, v]) => `  ${k}: ${v};`).join('\n')}\n}`);
+    const head = comment && this.opts.comments ? `/* ${comment.replaceAll('*/', '* /')} */\n` : '';
+    this.rules.push(`${head}${selector} {\n${decls.map(([k, v]) => `  ${k}: ${v};`).join('\n')}\n}`);
   }
 
   private url(assetId: string): string {
@@ -169,6 +177,7 @@ class Emitter {
     if (!node.visible && !this.opts.includeHidden) return '';
     const indent = '  '.repeat(depth);
     const cls = this.slugs.take(node.name);
+    this.classes[node.id] = cls;
     const low: Lowering = { category: 'native', reasons: [], notes: [] };
     const decls: Decls = [];
     let markup: string;
@@ -202,7 +211,8 @@ class Emitter {
 
     this.common(node, decls, low);
     if (low.reasons.length && low.category !== 'unsupported') low.category = 'approximated';
-    this.rule(`.${cls}`, decls);
+    const layerPath = node.source?.kind === 'psd' ? node.source.path.join(' / ') : node.name;
+    this.rule(`.${cls}`, decls, `${layerPath} · ${node.type} · ${low.category}`);
     this.report(node, low);
     return markup;
   }

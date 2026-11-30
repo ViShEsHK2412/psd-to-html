@@ -115,14 +115,50 @@ describe('poster fixture end to end', () => {
     expect(out.css).toMatch(/\.hidden-layer \{[^}]*display: none;/);
   });
 
-  it('exports a standalone project with PNG assets', () => {
-    const { files } = exportProject(doc);
-    expect([...files.keys()]).toEqual(expect.arrayContaining(['index.html', 'styles/base.css', 'styles/composition.css', 'report.json', 'composition.json']));
+  it('exports a standalone project with an organised folder structure', () => {
+    const { files, assetPaths } = exportProject(doc);
+    const keys = [...files.keys()];
+    expect(keys).toEqual(
+      expect.arrayContaining([
+        'index.html',
+        'README.md',
+        'css/reset.css',
+        'css/fonts.css',
+        'css/tokens.css',
+        'css/composition.css',
+        'js/fit.js',
+        'data/composition.json',
+        'data/report.json',
+        'data/layers.json',
+        'reference/report.html',
+      ]),
+    );
+    // assets mirror the Photoshop group structure and are named after layers
+    expect(keys).toContain('assets/images/content/hero-photo.png');
+    expect(keys).toContain('assets/masks/content/hero-photo.png');
+    expect(keys).toContain('assets/images/grain.png');
+    expect(Object.values(assetPaths)).toContain('assets/images/content/hero-photo.png');
+
     const pngs = [...files.entries()].filter(([k]) => k.endsWith('.png'));
     expect(pngs.length).toBeGreaterThan(2);
     for (const [, bytes] of pngs) expect([...(bytes as Uint8Array).slice(1, 4)]).toEqual([0x50, 0x4e, 0x47]); // "PNG"
-    expect(files.get('index.html')).toContain('fonts.googleapis.com/css2?family=Anton');
-    expect(files.get('index.html')).not.toContain('data-node=');
+
+    const html = files.get('index.html') as string;
+    expect(html).toContain('<link rel="stylesheet" href="css/composition.css">');
+    expect(html).toContain('src="assets/images/content/hero-photo.png"');
+    expect(html).not.toContain('data-node=');
+    expect(files.get('css/fonts.css')).toContain('fonts.googleapis.com/css2?family=Anton');
+    expect(files.get('css/composition.css')).toContain('/* Content / Hero Photo · image · raster */');
+
+    const layers = JSON.parse(files.get('data/layers.json') as string);
+    expect(layers.find((l: { path: string }) => l.path === 'Content / Hero Photo')).toMatchObject({
+      selector: '.hero-photo',
+      category: 'raster',
+      files: ['assets/images/content/hero-photo.png', 'assets/masks/content/hero-photo.png'],
+    });
+    const readme = files.get('README.md') as string;
+    expect(readme).toContain('├── assets/');
+    expect(readme).toContain('| Content / Hero Photo | image | `.hero-photo` |');
   });
 
   it('formats a readable text report', () => {
