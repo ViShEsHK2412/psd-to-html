@@ -8,13 +8,16 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "fixtures": "node --experimental-strip-types tools/fixtures/generate.ts",
-    "lab": "pnpm --dir lab dev"
+    "fixtures": "node --experimental-strip-types --no-warnings tools/fixtures/generate.ts",
+    "lab": "npm --prefix lab run dev",
+    "convert": "node --experimental-strip-types --no-warnings tools/cli/convert.ts"
   },
   "devDependencies": {
     "@types/node": "26.6.11",
     "ag-psd": "34.2.3",
     "typescript": "7.0.2",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "@psdc/import-psd": "workspace:*",
+    "@psdc/emit-web": "workspace:*"
   }
 }

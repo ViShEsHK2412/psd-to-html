@@ -84,10 +84,10 @@ class Emitter {
   private fonts = new Map<string, Set<string>>();
   private readonly opts: Required<Omit<EmitOptions, 'fontMetrics'>> & Pick<EmitOptions, 'fontMetrics'>;
 
-  constructor(
-    private readonly doc: CompositionDocument,
-    options: EmitOptions,
-  ) {
+  private readonly doc: CompositionDocument;
+
+  constructor(doc: CompositionDocument, options: EmitOptions) {
+    this.doc = doc;
     this.opts = {
       assetUrl: options.assetUrl ?? ((_id, a) => ('path' in a ? a.path : '')),
       dataAttributes: options.dataAttributes ?? true,
@@ -201,7 +201,7 @@ class Emitter {
     }
 
     this.common(node, decls, low);
-    if (low.reasons.length && low.category === 'native') low.category = 'approximated';
+    if (low.reasons.length && low.category !== 'unsupported') low.category = 'approximated';
     this.rule(`.${cls}`, decls);
     this.report(node, low);
     return markup;

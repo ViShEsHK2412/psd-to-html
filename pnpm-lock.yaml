@@ -175,6 +175,12 @@ importers:
 
   .:
     devDependencies:
+      '@psdc/emit-web':
+        specifier: workspace:*
+        version: link:packages/emit-web
+      '@psdc/import-psd':
+        specifier: workspace:*
+        version: link:packages/import-psd
       '@types/node':
         specifier: 26.6.11
         version: 26.6.11

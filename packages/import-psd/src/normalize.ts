@@ -94,12 +94,14 @@ class Context {
   private slugs = new SlugRegistry();
   private nextId = 1;
   private readonly globalAngle: number;
+  readonly doc: CompositionDocument;
+  readonly psd: Psd;
+  readonly opts: NormalizeOptions;
 
-  constructor(
-    readonly doc: CompositionDocument,
-    readonly psd: Psd,
-    readonly opts: NormalizeOptions,
-  ) {
+  constructor(doc: CompositionDocument, psd: Psd, opts: NormalizeOptions) {
+    this.doc = doc;
+    this.psd = psd;
+    this.opts = opts;
     this.globalAngle = psd.imageResources?.globalAngle ?? 120;
   }
 
