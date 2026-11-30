@@ -1,0 +1,16 @@
+{
+  "name": "@psdc/emit-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@psdc/model": "workspace:*",
+    "fast-png": "8.0.0"
+  },
+  "devDependencies": {
+    "@psdc/import-psd": "workspace:*"
+  }
+}

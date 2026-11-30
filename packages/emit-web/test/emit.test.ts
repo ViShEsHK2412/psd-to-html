@@ -1,0 +1,133 @@
+import { describe, expect, it } from 'vitest';
+import { appendChild, createDocument, nodeDefaults, rgba, type ShapeNode, type TextNode } from '@psdc/model';
+import { importPsd } from '@psdc/import-psd';
+import { buildPoster, writeFixture } from '../../../tools/fixtures/build.ts';
+import {
+  cssBlendMode,
+  cssGradient,
+  emitDocument,
+  exportProject,
+  formatReport,
+  googleFontLinks,
+  shadowGeometry,
+} from '../src/index.ts';
+
+describe('value conversions', () => {
+  it('computes shadow offsets from Photoshop light angle', () => {
+    // light from the top-left (120°) → shadow falls right and down
+    expect(shadowGeometry({ angle: 120, distance: 24, size: 30, spread: 0 })).toEqual({ x: 12, y: 20.78, blur: 30, spread: 0 });
+    // light from straight above (90°) → shadow straight down
+    expect(shadowGeometry({ angle: 90, distance: 10, size: 10, spread: 50 })).toEqual({ x: 0, y: 10, blur: 5, spread: 5 });
+  });
+
+  it('maps blend modes and flags Photoshop-only ones', () => {
+    expect(cssBlendMode('overlay')).toEqual({ value: 'overlay', exact: true });
+    expect(cssBlendMode('vivid-light')).toEqual({ value: 'overlay', exact: false });
+    expect(cssBlendMode('linear-burn')).toEqual({ value: 'multiply', exact: false });
+  });
+
+  it('builds linear gradients with color hints for midpoints', () => {
+    const g = cssGradient({
+      type: 'gradient', kind: 'linear', angle: 160, scale: 1, reverse: false,
+      stops: [
+        { offset: 0, color: rgba(255, 0, 0), midpoint: 0.25 },
+        { offset: 1, color: rgba(0, 0, 255) },
+      ],
+    });
+    expect(g).toEqual({ value: 'linear-gradient(160deg, #f00 0%, 25%, #00f 100%)', exact: true });
+  });
+
+  it('builds Google Fonts links per family', () => {
+    expect(googleFontLinks({ 'Open Sans': ['400 normal', '700 italic'] })).toEqual([
+      'https://fonts.googleapis.com/css2?family=Open+Sans:ital,wght@0,400;1,700&display=block',
+    ]);
+  });
+});
+
+describe('emitDocument', () => {
+  it('emits a rounded rect with shadow as a native box', () => {
+    const doc = createDocument({ name: 'Test', width: 200, height: 100 });
+    const rect: ShapeNode = {
+      ...nodeDefaults(), id: 'btn', name: 'Button', type: 'shape', parent: null,
+      x: 10, y: 20, width: 150, height: 40, primitive: 'rect', radii: [8, 8, 8, 8],
+      fill: { type: 'solid', color: rgba(255, 122, 0) },
+      effects: [{ type: 'dropShadow', enabled: true, blendMode: 'multiply', opacity: 0.5, color: rgba(0, 0, 0), angle: 90, distance: 4, size: 8, spread: 0 }],
+    };
+    appendChild(doc, doc.root, rect);
+    const out = emitDocument(doc);
+    expect(out.html).toContain('<div class="button" data-node="btn"></div>');
+    expect(out.css).toContain('background-color: #ff7a00;');
+    expect(out.css).toContain('border-radius: 8px;');
+    expect(out.css).toContain('box-shadow: 0px 4px 8px 0px rgb(0 0 0 / 0.5);');
+    expect(out.report.entries[0]).toMatchObject({ category: 'native', reasons: [] });
+  });
+
+  it('positions point text by its baseline', () => {
+    const doc = createDocument({ name: 'T', width: 400, height: 200 });
+    const text: TextNode = {
+      ...nodeDefaults(), id: 't', name: 'Title', type: 'text', parent: null,
+      text: {
+        content: 'Hello', mode: 'point', orientation: 'horizontal', paragraph: { align: 'left' }, baseline: { x: 50, y: 100 },
+        runs: [{ start: 0, end: 5, fontFamily: 'Anton', fontWeight: 400, fontStyle: 'normal', fontSize: 100, letterSpacing: 0, color: rgba(0, 0, 0) }],
+      },
+    };
+    appendChild(doc, doc.root, text);
+    const metrics = { ascent: 0.9, descent: 0.3 };
+    const out = emitDocument(doc, { fontMetrics: () => metrics });
+    // line-height 120px; content 120px → half-leading 0; baseline at 90px from top → top = 100 - 90
+    expect(out.css).toContain('left: 50px;');
+    expect(out.css).toContain('top: 10px;');
+    expect(out.html).toContain('<h1 class="title" data-node="t">Hello</h1>');
+    expect(out.fonts).toEqual({ Anton: ['400 normal'] });
+  });
+});
+
+describe('poster fixture end to end', () => {
+  const doc = importPsd(writeFixture(buildPoster()), { fileName: 'poster.psd' });
+  const out = emitDocument(doc);
+  const entry = (name: string) => out.report.entries.find((e) => e.name === name)!;
+
+  it('converts every layer and reports a category for each', () => {
+    expect(out.report.entries).toHaveLength(Object.keys(doc.nodes).length - 1);
+    expect(entry('Background').category).toBe('native');
+    expect(entry('Button').category).toBe('native');
+    expect(entry('Sun').category).toBe('native');
+    expect(entry('Hero Photo').category).toBe('raster');
+    expect(entry('Grain').category).toBe('raster');
+  });
+
+  it('reports approximations with reasons', () => {
+    expect(entry('Vivid Texture').reasons).toContain('blend:vivid-light→overlay');
+    expect(entry('Title').category).toBe('approximated');
+    expect(entry('Title').reasons).toContain('effect:bevel');
+  });
+
+  it('generates CSS for gradients, masks, blend modes and text', () => {
+    expect(out.css).toMatch(/linear-gradient\(160deg, #ff5e3a 0%, #d6249f 55%, #28145a 100%\)/);
+    expect(out.css).toContain('mix-blend-mode: overlay;');
+    expect(out.css).toContain('mask-image: url("assets/masks/');
+    expect(out.css).toContain('filter: drop-shadow(');
+    expect(out.html).toContain('SUMMER<br>FEST');
+    expect(out.html).toMatch(/<div class="content psdc-group"/);
+  });
+
+  it('keeps hidden layers but hides them', () => {
+    expect(out.css).toMatch(/\.hidden-layer \{[^}]*display: none;/);
+  });
+
+  it('exports a standalone project with PNG assets', () => {
+    const { files } = exportProject(doc);
+    expect([...files.keys()]).toEqual(expect.arrayContaining(['index.html', 'styles/base.css', 'styles/composition.css', 'report.json', 'composition.json']));
+    const pngs = [...files.entries()].filter(([k]) => k.endsWith('.png'));
+    expect(pngs.length).toBeGreaterThan(2);
+    for (const [, bytes] of pngs) expect([...(bytes as Uint8Array).slice(1, 4)]).toEqual([0x50, 0x4e, 0x47]); // "PNG"
+    expect(files.get('index.html')).toContain('fonts.googleapis.com/css2?family=Anton');
+    expect(files.get('index.html')).not.toContain('data-node=');
+  });
+
+  it('formats a readable text report', () => {
+    const text = formatReport(out.report);
+    expect(text).toContain('poster (540×675)');
+    expect(text).toContain('Vivid Texture');
+  });
+});

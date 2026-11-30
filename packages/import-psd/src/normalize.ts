@@ -221,6 +221,7 @@ class Context {
     const geom = textGeometry(layer.text!);
     const text = convertText(layer.text!, geom);
     const node: TextNode = { ...base, type: 'text', text, rotation: geom.rotation };
+    if (geom.box) node.meta = { ...node.meta, box: geom.box };
     // Keep Photoshop's rendered text pixels: used for raster fallback and fidelity diffs.
     if (layer.imageData && bounds.right > bounds.left) {
       const assetId = `${node.id}-render`;
