@@ -40,7 +40,7 @@ export function googleFontLinks(fonts: Record<string, string[]>): string[] {
       pairs.add(`${style === 'italic' ? 1 : 0},${weight}`);
     }
     const axis = [...pairs].sort().join(';');
-    links.push(`https://fonts.googleapis.com/css2?family=${encodeURIComponent(family).replace(/%20/g, '+')}:ital,wght@${axis}&display=block`);
+    links.push(`https://fonts.googleapis.com/css2?family=${encodeURIComponent(family).replace(/%20/g, '+')}:ital,wght@${axis}&display=swap`);
   }
   return links;
 }
@@ -170,6 +170,13 @@ export interface ExportOptions {
  */
 export function exportProject(doc: CompositionDocument, opts: ExportOptions = {}): ExportedProject {
   const assetPaths = planAssetPaths(doc);
+  // PNG encoding dominates export time; encode each asset once (files + embedded masks share it).
+  const pngCache = new Map<string, Uint8Array>();
+  const png = (id: string, asset: ImageAsset) => {
+    let bytes = pngCache.get(id);
+    if (!bytes) pngCache.set(id, (bytes = encodeAssetPng(asset)));
+    return bytes;
+  };
   const result = emitDocument(doc, {
     dataAttributes: false,
     comments: true,
@@ -177,7 +184,7 @@ export function exportProject(doc: CompositionDocument, opts: ExportOptions = {}
     assetUrl: (id, asset) => assetPaths[id] ?? ('path' in asset ? asset.path : ''),
     // Masks are embedded: browsers block CSS mask images loaded from file://.
     separateMaskCss: true,
-    maskAssetUrl: (_id, asset) => (asset.kind === 'font' ? '' : `data:image/png;base64,${toBase64(encodeAssetPng(asset))}`),
+    maskAssetUrl: (id, asset) => (asset.kind === 'font' ? '' : `data:image/png;base64,${toBase64(png(id, asset))}`),
   });
   const title = opts.page?.title ?? doc.name;
   const files = new Map<string, string | Uint8Array>();
@@ -205,7 +212,7 @@ ${result.maskCss}`,
   for (const id of result.usedAssets) {
     const asset = doc.assets[id];
     if (!asset || asset.kind === 'font') continue;
-    files.set(assetPaths[id]!, encodeAssetPng(asset));
+    files.set(assetPaths[id]!, png(id, asset));
   }
 
   const layers = layerTable(doc, result, assetPaths);
@@ -215,7 +222,7 @@ ${result.maskCss}`,
 
   const composite = doc.assets.composite as ImageAsset | undefined;
   if (opts.reference !== false) {
-    if (composite?.rgba) files.set('reference/photoshop-composite.png', encodeAssetPng(composite));
+    if (composite?.rgba) files.set('reference/photoshop-composite.png', png('composite', composite));
     files.set('reference/report.html', reportHtml(doc, result, layers, !!composite?.rgba));
   }
   files.set('README.md', exportReadme(doc, result, layers, files));

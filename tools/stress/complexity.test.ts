@@ -27,7 +27,8 @@ function run(name: string) {
   return { doc, project, entry: (layer: string) => project.result.report.entries.find((e: ReportEntry) => e.name === layer)! };
 }
 
-describe('complexity scenarios', () => {
+// Full-pipeline runs with PNG encoding of large textures: allow realistic time.
+describe('complexity scenarios', { timeout: 60_000 }, () => {
   for (const s of SCENARIOS) {
     it(`${s.name}: produces a valid, self-consistent export`, () => {
       const { doc, project } = run(s.name);

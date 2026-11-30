@@ -39,7 +39,7 @@ describe('value conversions', () => {
 
   it('builds Google Fonts links per family', () => {
     expect(googleFontLinks({ 'Open Sans': ['400 normal', '700 italic'] })).toEqual([
-      'https://fonts.googleapis.com/css2?family=Open+Sans:ital,wght@0,400;1,700&display=block',
+      'https://fonts.googleapis.com/css2?family=Open+Sans:ital,wght@0,400;1,700&display=swap',
     ]);
   });
 });
