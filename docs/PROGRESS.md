@@ -35,6 +35,9 @@ Tracks what is implemented against [PLAN.md](../PLAN.md) and the measured fideli
 - Design system for all UI in [DESIGN.md](DESIGN.md): Scaena / DialKit language, better-* rules, Base UI components.
 - The lab (local) became the first editor surface: editable position, size, rotation, visibility, opacity, blend mode,
   text content, font size, letter spacing and effect toggles, with a live in-place preview and undo/redo.
+- Direct manipulation on the canvas: selection box with resize handles, drag to move with snapping guides
+  (document edges/centers, sibling layers), Shift axis lock / aspect lock, keyboard nudging; geometry in
+  editor-core (resizeRect, snapRect) with tests.
 
 ## Fidelity history
 

@@ -176,6 +176,25 @@ Order of preference for any new control:
   Ctrl/Cmd+Shift+Z and Ctrl+Y. Text fields keep their native undo while focused.
 - The preview updates in place (no iframe reload), at most once per frame.
 
+### Canvas manipulation
+
+| Element | Spec |
+|---|---|
+| Selection box | `1.5px` outline in `--selection` (`#3d9bff`); focused: `2px` plus a `4px` `--selection-halo` ring. Cursor `move`. |
+| Resize handles | 8 handles, `8×8px` white squares with a `1px --selection` border and `2px` radius; 24px invisible hit area; resize cursors per direction. Only on image and shape layers (text and groups move only). |
+| Size label | Mono 11px, white on `--selection`, centered `8px` below the box, live during resize. |
+| Snap guides | `1px --guide` (`#ff4d8d`), a color distinct from selection so guides never read as selections. |
+
+All sizes stay constant on screen at any zoom (multiplied by `--inv = 1 / zoom`).
+
+| Gesture | Behavior |
+|---|---|
+| Drag box | Moves 1:1 with the pointer (grab offset kept, pointer capture). Snaps edges and centers to document edges/centers and sibling layers within 5 screen px; **Alt** disables snapping; **Shift** locks to the dominant axis. |
+| Drag handle | Resizes from that edge/corner; edges never cross (min 1px); **Shift** on a corner keeps the aspect ratio. |
+| Keyboard | Tab to the selection box; arrows move 1px, Shift+arrows 10px (the single-pointer alternative required by WCAG 2.5.7). The box's accessible name states the layer, position and keys. |
+| Undo | One gesture (drag, resize, a run of nudges) is one undo step. |
+| Motion | None: manipulation tracks the pointer directly; nothing eases after release. |
+
 ### Layout of a workspace
 
 ```

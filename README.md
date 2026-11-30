@@ -236,7 +236,7 @@ The packages are TypeScript source consumed directly (no build step); Node runs 
 ## Testing
 
 ```sh
-npm test                    # 63 unit + complexity tests
+npm test                    # 68 unit + complexity tests
 npm run stress              # full-size stress scenarios
 npm run stress -- --heavy   # includes a 6000×6000 canvas (≈2 GB RAM)
 npm run fidelity -- fixtures/corpus
@@ -270,7 +270,7 @@ architecture — is in [PLAN.md](PLAN.md).
 | 1 | PSD inspection and normalization | ✅ |
 | 2 | Core HTML/CSS conversion and export | ✅ first pass |
 | 3 | Visual fidelity: adjustment layers ✅, real font metrics, effect calibration, raster backends | ⏳ in progress |
-| 4 | Visual editor: canvas, layer panel, inspector, CSS editor in sync | ⏳ started: editor core, undo/redo, property editing |
+| 4 | Visual editor: canvas, layer panel, inspector, CSS editor in sync | ⏳ in progress: editor core, undo/redo, property editing, canvas drag/resize/snap |
 | 5 | Photoshop synchronization (UXP plugin, incremental re-import, preserving edits) | planned |
 | 6 | Creative coding layers: Three.js, p5.js, Canvas, GLSL | planned |
 | 7 | Export polish: single-file mode, WebP/AVIF, font embedding | planned |
