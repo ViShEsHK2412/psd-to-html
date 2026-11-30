@@ -151,3 +151,22 @@ describe('Editor', () => {
     expect(listener).toHaveBeenCalledTimes(3);
   });
 });
+
+describe('coalesced transactions', () => {
+  it('merges consecutive transactions with the same key into one undo step', () => {
+    const ed = createEditor(doc());
+    for (let i = 1; i <= 5; i++) {
+      ed.transaction('Move layers', () => {
+        ed.update('box', { x: 10 + i });
+        ed.update('txt', { x: 40 + i });
+      }, { coalesce: 'drag-1' });
+    }
+    expect(ed.document.nodes.box!.x).toBe(15);
+    ed.undo();
+    expect(ed.document.nodes.box!.x).toBe(10);
+    expect(ed.document.nodes.txt!.x).toBe(40);
+    expect(ed.getState().canUndo).toBe(false);
+    ed.redo();
+    expect(ed.document.nodes.txt!.x).toBe(45);
+  });
+});

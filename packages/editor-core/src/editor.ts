@@ -185,7 +185,7 @@ export class Editor {
    * Groups every update made inside `fn` into one undo step (e.g. a CSS edit touching many layers).
    * Listeners are notified once at the end. If `fn` throws, the changes made so far are rolled back.
    */
-  transaction(label: string, fn: () => void): void {
+  transaction(label: string, fn: () => void, opts: { coalesce?: string } = {}): void {
     if (this.pending) {
       fn();
       return;
@@ -202,7 +202,20 @@ export class Editor {
     const cmd = this.pending;
     this.pending = undefined;
     if (!cmd.changes.length) return;
-    this.undoStack.push(cmd);
+    // Consecutive transactions with the same coalesce key (e.g. throttled commits of one drag
+    // gesture across several layers) merge into one undo step.
+    const last = this.undoStack[this.undoStack.length - 1];
+    if (opts.coalesce && last && last.coalesce === opts.coalesce && cmd.time - last.time <= this.coalesceMs) {
+      for (const c of cmd.changes) {
+        const existing = last.changes.find((e) => e.nodeId === c.nodeId && e.path === c.path);
+        if (existing) existing.after = c.after;
+        else last.changes.push(c);
+      }
+      last.time = cmd.time;
+    } else {
+      cmd.coalesce = opts.coalesce;
+      this.undoStack.push(cmd);
+    }
     this.redoStack = [];
     this.emit();
   }
