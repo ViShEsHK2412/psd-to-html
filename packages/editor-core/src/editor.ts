@@ -162,6 +162,11 @@ export class Editor {
     return this.structural('Group layers', (d) => ops.group(d, ids, name));
   }
 
+  /** Adds a new layer (top-most by default); returns its id. */
+  add(node: Node, parentId?: string, index?: number, label = 'Add layer'): string {
+    return this.structural(label, (d) => ops.add(d, node, parentId, index));
+  }
+
   /** Ungroups a group (Shift+Ctrl+G); returns the released layers' ids. */
   ungroup(groupId: string): string[] {
     return this.structural('Ungroup layers', (d) => ops.ungroup(d, groupId));

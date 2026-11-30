@@ -363,3 +363,22 @@ export function ungroup(d: Draft, groupId: string): string[] {
   normalizeClips(d, parent);
   return kids;
 }
+
+/**
+ * Inserts a new layer into `parent` at `index` (default: top-most). A taken id gets a numeric
+ * suffix; a container's `children` must be empty. Returns the id actually used.
+ */
+export function add(d: Draft, node: Node, parent: string = d.root, index?: number): string {
+  const p = d.node(parent);
+  if (!isContainer(p)) throw new Error(`Layer ${p.name} cannot contain other layers`);
+  let id = node.id;
+  for (let i = 2; d.has(id); i++) id = `${node.id}-${i}`;
+  const fresh = { ...node, id, parent } as Node;
+  if (isContainer(fresh)) (fresh as GroupNode).children = [];
+  d.put(fresh);
+  const kids = [...p.children];
+  kids.splice(index === undefined ? kids.length : Math.max(0, Math.min(index, kids.length)), 0, id);
+  d.set(parent, 'children', kids);
+  normalizeClips(d, parent);
+  return id;
+}

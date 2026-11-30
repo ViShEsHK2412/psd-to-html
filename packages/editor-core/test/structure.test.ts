@@ -284,3 +284,20 @@ function withEdited(orig: CompositionDocument, now: CompositionDocument): Compos
   );
   return { ...orig, nodes };
 }
+
+describe('adding layers', () => {
+  it('adds a layer on top (or at an index), uniquifies ids, and undoes', () => {
+    const ed = createEditor(fixture());
+    const id = ed.add(shape('a'));
+    expect(id).toBe('a-2');
+    expect(kids(ed, 'stage')).toEqual(['a', 'g', 'd', 'a-2']);
+    const inner = ed.add(shape('z', 0, 0, { clipped: true }), 'g', 0);
+    expect(kids(ed, 'g')[0]).toBe(inner);
+    expect(ed.document.nodes[inner]!.clipped).toBe(false); // nothing below to clip to
+    expect(() => ed.add(shape('q'), 'a')).toThrow(/cannot contain/);
+    valid(ed);
+    ed.undo();
+    ed.undo();
+    expect(Object.keys(ed.document.nodes).sort()).toEqual(Object.keys(fixture().nodes).sort());
+  });
+});

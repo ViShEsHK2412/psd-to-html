@@ -350,11 +350,25 @@ export interface AdjustmentNode extends NodeBase {
   params: Record<string, unknown>;
 }
 
+export type CodeRuntime = 'three' | 'r3f' | 'p5' | 'canvas' | 'glsl' | 'html';
+
+/**
+ * A creative-coding layer (PLAN.md §12): a live sketch rendered inside the node's box.
+ * It composites like any other layer (opacity, blend mode); the canvas is transparent by default.
+ */
 export interface CodeNode extends NodeBase {
   type: 'code';
-  runtime: 'three' | 'r3f' | 'p5' | 'canvas' | 'glsl' | 'html';
+  runtime: CodeRuntime;
+  /** module file name used in exports, e.g. "floating-sun.js" */
   entry: string;
+  /** the sketch source (JavaScript module; GLSL fragment shader for `glsl`) */
+  code: string;
+  /** values the sketch reads as `props` (tweakable without editing code) */
   props: Record<string, unknown>;
+  /** device-pixel-ratio cap for the sketch's canvas (default 2) */
+  pixelRatio?: number;
+  /** still frame shown in reports, thumbnails and when scripts are off */
+  fallbackAssetId?: string;
 }
 
 export type Node = StageNode | GroupNode | ImageNode | ShapeNode | TextNode | AdjustmentNode | CodeNode;
