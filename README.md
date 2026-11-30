@@ -13,14 +13,22 @@ See [PLAN.md](PLAN.md) for the research, architecture and roadmap.
 | `@psdc/model` | Composition document model (our own format, independent of PSD) |
 | `@psdc/import-psd` | Reads PSD files with ag-psd and normalizes them into the model |
 | `@psdc/emit-web` | Lowers the model to HTML/CSS/SVG/assets and produces a conversion report |
+| `@psdc/fidelity` | Renders the HTML in headless Chrome and pixel-diffs it against Photoshop's composite |
 
 ## Development
 
 ```sh
 pnpm install
-pnpm test          # unit tests
-pnpm typecheck     # TypeScript
-pnpm fixtures      # generate test PSDs into fixtures/generated
+pnpm test                         # unit tests
+pnpm typecheck                    # TypeScript
+pnpm fixtures                     # generate synthetic test PSDs into fixtures/generated
+pnpm corpus                       # download 258 Photoshop-authored test PSDs into fixtures/corpus
+
+pnpm convert file.psd [outDir]    # PSD → standalone HTML/CSS project (default out/<name>)
+pnpm batch fixtures/corpus        # convert a folder, summarize categories and failures
+pnpm fidelity <file|folder>       # render in Chrome and pixel-diff against Photoshop's composite
+pnpm inspect file.psd [--full]    # print the raw PSD layer tree
 ```
 
-Requires Node 22+ and pnpm.
+Requires Node 22+, pnpm and Google Chrome (for `fidelity`; override with `PSDC_CHROME`).
+See [docs/PROGRESS.md](docs/PROGRESS.md) for what is implemented and current fidelity numbers.
