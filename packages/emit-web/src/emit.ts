@@ -165,7 +165,14 @@ class Emitter {
   // ---------------------------------------------------------------------------
 
   private attrs(node: Node): string {
-    return this.opts.dataAttributes ? ` data-node="${escapeHtml(node.id)}"` : '';
+    const base = this.opts.dataAttributes ? ` data-node="${escapeHtml(node.id)}"` : '';
+    return base + userAttributes(node);
+  }
+
+  /** The element to emit: the user's semantic tag when allowed for this kind of element. */
+  private tag(node: Node, fallback: string): string {
+    const t = node.tag?.toLowerCase();
+    return t && ALLOWED_TAGS.has(t) ? t : fallback;
   }
 
   private rule(selector: string, decls: Decls, comment?: string): void {
@@ -383,7 +390,8 @@ class Emitter {
     low.reasons.push(...fx.reasons);
     low.notes.push(...fx.notes);
     const children = node.children.map((c) => this.node(c, depth + 1)).filter(Boolean).join('\n');
-    return `${indent}<div class="${cls} psdc-group"${this.attrs(node)}>\n${children}\n${indent}</div>`;
+    const tag = this.tag(node, 'div');
+    return `${indent}<${tag} class="${cls} psdc-group"${this.attrs(node)}>\n${children}\n${indent}</${tag}>`;
   }
 
   private image(node: Extract<Node, { type: 'image' }>, cls: string, decls: Decls, low: Lowering, indent: string): string {
@@ -396,7 +404,7 @@ class Emitter {
     low.reasons.push(...fx.reasons);
     low.notes.push(...fx.notes);
     if (!asset || !asset.width) {
-      return `${indent}<div class="${cls}"${this.attrs(node)}></div>`;
+      return this.boxElement(node, cls, indent);
     }
     return `${indent}<img class="${cls}"${this.attrs(node)} src="${escapeHtml(this.url(node.assetId))}" width="${node.width}" height="${node.height}" alt="" draggable="false">`;
   }
@@ -436,7 +444,7 @@ class Emitter {
       if (fx.boxShadows.length) decls.push(['box-shadow', fx.boxShadows.join(', ')]);
       low.reasons.push(...fx.reasons);
       low.notes.push(...fx.notes);
-      return `${indent}<div class="${cls}"${this.attrs(node)}></div>`;
+      return this.boxElement(node, cls, indent);
     }
 
     // Arbitrary paths → inline SVG.
@@ -500,7 +508,12 @@ class Emitter {
     }
     low.category = 'unsupported';
     low.reasons.push(reason, 'no-raster-available');
-    return `${indent}<div class="${cls}"${this.attrs(node)}></div>`;
+    return this.boxElement(node, cls, indent);
+  }
+
+  private boxElement(node: Node, cls: string, indent: string): string {
+    const tag = this.tag(node, 'div');
+    return `${indent}<${tag} class="${cls}"${this.attrs(node)}></${tag}>`;
   }
 
   // ---------------------------------------------------------------------------
@@ -585,12 +598,12 @@ class Emitter {
         if (i === 0 && t.runs.length === 1) return content;
         const runDecls = diffDecls(this.runDecls(first, node.fillOpacity, lineHeight), this.runDecls(run, node.fillOpacity, lineHeight));
         if (!runDecls.length) return content;
-        return `<span style="${runDecls.map(([k, v]) => `${k}: ${v}`).join('; ')}">${content}</span>`;
+        return `<span style="${escapeHtml(runDecls.map(([k, v]) => `${k}: ${v}`).join("; "))}">${content}</span>`;
       })
       .join('');
 
     for (const run of t.runs) this.useFont(run);
-    const tag = this.isHeading(node) ? 'h1' : 'p';
+    const tag = this.tag(node, this.isHeading(node) ? 'h1' : 'p');
     return `${indent}<${tag} class="${cls}"${this.attrs(node)}>${body}</${tag}>`;
   }
 
@@ -771,4 +784,26 @@ function buildReport(doc: CompositionDocument, entries: ReportEntry[]): Conversi
   const counts: Record<ReportCategory, number> = { native: 0, svg: 0, raster: 0, approximated: 0, unsupported: 0 };
   for (const e of entries) counts[e.category]++;
   return { document: doc.name, width: doc.width, height: doc.height, warnings: [...doc.warnings], counts, entries };
+}
+
+/** Elements a layer may be emitted as (semantic HTML; no scripting, embedding or form submission). */
+export const ALLOWED_TAGS = new Set([
+  'div', 'span', 'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'section', 'article', 'aside', 'header', 'footer', 'main', 'nav',
+  'figure', 'figcaption', 'blockquote', 'strong', 'em', 'small', 'label', 'a', 'button', 'ul', 'ol', 'li', 'address', 'time', 'mark',
+]);
+
+const ATTR_NAME = /^(id|title|role|lang|dir|alt|href|target|rel|tabindex|datetime|aria-[a-z-]+|data-(?!node$)[a-z0-9-]+)$/;
+
+/** Serializes a node's user attributes: allow-listed names only, no event handlers, safe URLs. */
+export function userAttributes(node: Node): string {
+  const attrs = node.attributes;
+  if (!attrs) return '';
+  let out = '';
+  for (const [rawName, value] of Object.entries(attrs)) {
+    const name = rawName.toLowerCase();
+    if (!ATTR_NAME.test(name)) continue;
+    if (name === 'href' && !/^(https?:|mailto:|tel:|#|\/|\.)/i.test(value.trim())) continue;
+    out += ` ${name}="${escapeHtml(value)}"`;
+  }
+  return out;
 }
