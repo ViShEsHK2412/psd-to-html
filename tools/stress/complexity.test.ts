@@ -91,7 +91,7 @@ describe('complexity scenarios', () => {
   it('edge-cases: survives hostile and degenerate layers', () => {
     const { project, entry } = run('edge-cases');
     expect(entry('Empty Group').category).toBe('native');
-    expect(entry('Adjustment').category).toBe('unsupported');
+    expect(entry('Adjustment').category).toBe('native'); // invert → backdrop-filter: invert(1)
     expect(entry('Pattern Fill').category).toBe('unsupported');
     expect(entry('With Vector Mask').category).toBe('raster');
     const css = project.files.get('css/composition.css') as string;
