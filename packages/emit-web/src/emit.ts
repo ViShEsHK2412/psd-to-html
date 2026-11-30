@@ -256,6 +256,15 @@ class Emitter {
     }
 
     this.common(node, cls, decls, low);
+    // User-authored declarations (from the CSS editor) win over generated ones; "unset" removes one.
+    if (node.customCss) {
+      for (const [prop, value] of Object.entries(node.customCss)) {
+        const i = decls.findIndex(([k]) => k === prop);
+        if (value === 'unset' && i >= 0) decls.splice(i, 1);
+        else if (i >= 0) decls[i] = [prop, value];
+        else if (value !== 'unset') decls.push([prop, value]);
+      }
+    }
     if (low.reasons.length && low.category !== 'unsupported') low.category = 'approximated';
     const layerPath = node.source?.kind === 'psd' ? node.source.path.join(' / ') : node.name;
     this.rule(`.${cls}`, decls, `${layerPath} · ${node.type} · ${low.category}`);

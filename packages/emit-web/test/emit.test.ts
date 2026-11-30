@@ -62,6 +62,22 @@ describe('emitDocument', () => {
     expect(out.report.entries[0]).toMatchObject({ category: 'native', reasons: [] });
   });
 
+  it('applies user-authored custom CSS over generated declarations', () => {
+    const doc = createDocument({ name: 'C', width: 100, height: 100 });
+    const rect: ShapeNode = {
+      ...nodeDefaults(), id: 'r', name: 'Card', type: 'shape', parent: null, x: 0, y: 0, width: 50, height: 50,
+      primitive: 'rect', radii: [4, 4, 4, 4], fill: { type: 'solid', color: rgba(0, 0, 0) },
+      customCss: { 'border-radius': '12px', cursor: 'pointer', 'background-color': 'unset' },
+    };
+    appendChild(doc, doc.root, rect);
+    const css = emitDocument(doc).css;
+    const rule = css.slice(css.indexOf('.card {'));
+    expect(rule).toContain('border-radius: 12px;');
+    expect(rule).toContain('cursor: pointer;');
+    expect(rule).not.toContain('background-color');
+    expect(rule).not.toContain('border-radius: 4px');
+  });
+
   it('positions point text by its baseline', () => {
     const doc = createDocument({ name: 'T', width: 400, height: 200 });
     const text: TextNode = {
