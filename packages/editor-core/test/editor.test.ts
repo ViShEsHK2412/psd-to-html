@@ -87,6 +87,16 @@ describe('Editor', () => {
     expect((ed.document.nodes.txt as TextNode).text.baseline).toEqual({ x: 40, y: 110 });
   });
 
+  it('scales a linked raster mask with its layer', () => {
+    const d = doc();
+    d.nodes.box!.mask = { type: 'raster', assetId: 'm', x: 10, y: 5, width: 80, height: 40, defaultColor: 0 };
+    const ed = createEditor(d);
+    ed.update('box', { width: 200, height: 25 });
+    expect(ed.document.nodes.box!.mask).toMatchObject({ x: 20, width: 160, y: 2.5, height: 20 });
+    ed.undo();
+    expect(ed.document.nodes.box!.mask).toMatchObject({ x: 10, width: 80, y: 5, height: 40 });
+  });
+
   it('edits nested text properties and records edited paths', () => {
     const ed = createEditor(doc());
     ed.update('txt', { 'text.content': 'Hello world', 'text.runs.0.end': 11, 'text.runs.0.fontSize': 42 });

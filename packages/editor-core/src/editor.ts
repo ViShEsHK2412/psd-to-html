@@ -85,6 +85,14 @@ export class Editor {
       const before = getPath(node, path);
       if (Object.is(before, after)) continue;
       changes.push({ nodeId, path, before, after });
+      // A raster mask is linked to its layer (as in Photoshop): scale it with the layer box.
+      if ((path === 'width' || path === 'height') && node.mask?.type === 'raster' && typeof after === 'number' && typeof before === 'number' && before > 0) {
+        const k = after / before;
+        const [pos, size] = path === 'width' ? ['x', 'width'] : ['y', 'height'];
+        const m = node.mask as unknown as Record<string, number>;
+        changes.push({ nodeId, path: `mask.${pos}`, before: m[pos], after: m[pos]! * k });
+        changes.push({ nodeId, path: `mask.${size}`, before: m[size], after: m[size]! * k });
+      }
       // Text is positioned by its baseline; keep it in sync when the box moves.
       if (node.type === 'text' && POSITION_PATHS.has(path) && node.text.baseline && typeof after === 'number' && typeof before === 'number') {
         const axis = path as 'x' | 'y';
