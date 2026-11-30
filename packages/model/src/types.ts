@@ -1,0 +1,412 @@
+/**
+ * Composition document model.
+ *
+ * This is our own format — it describes the *visual intent* of a composition
+ * (fills, effects, typography, geometry), not how Photoshop happens to store it.
+ * The PSD importer is just one producer of this model; the web emitter and the
+ * editor are its consumers.
+ *
+ * Conventions
+ * - All lengths are CSS pixels at 1x (PSD pixels map 1:1).
+ * - `x`/`y` are relative to the parent node's box (top-left origin).
+ * - Colors are sRGB: r/g/b in 0–255, a in 0–1.
+ * - Angles are in degrees, CSS convention (0deg = up, clockwise) unless a field says otherwise.
+ * - Nodes live in a flat map keyed by id; tree order is `children` (first = bottom-most, painted first).
+ */
+
+export const SCHEMA_VERSION = 1;
+
+export interface Color {
+  r: number;
+  g: number;
+  b: number;
+  a: number;
+}
+
+export type BlendMode =
+  // Native CSS mix-blend-mode values
+  | 'normal'
+  | 'multiply'
+  | 'screen'
+  | 'overlay'
+  | 'darken'
+  | 'lighten'
+  | 'color-dodge'
+  | 'color-burn'
+  | 'hard-light'
+  | 'soft-light'
+  | 'difference'
+  | 'exclusion'
+  | 'hue'
+  | 'saturation'
+  | 'color'
+  | 'luminosity'
+  | 'plus-lighter'
+  // Photoshop-only modes (no CSS equivalent)
+  | 'pass-through'
+  | 'dissolve'
+  | 'linear-burn'
+  | 'darker-color'
+  | 'lighter-color'
+  | 'vivid-light'
+  | 'linear-light'
+  | 'pin-light'
+  | 'hard-mix'
+  | 'subtract'
+  | 'divide';
+
+export interface GradientStop {
+  /** 0–1 */
+  offset: number;
+  color: Color;
+}
+
+export type GradientKind = 'linear' | 'radial' | 'angle' | 'reflected' | 'diamond';
+
+export interface GradientPaint {
+  type: 'gradient';
+  kind: GradientKind;
+  /** CSS angle in degrees (0 = to top, 90 = to right). */
+  angle: number;
+  stops: GradientStop[];
+  /** 1 = 100% */
+  scale: number;
+  reverse: boolean;
+  /** true when stops had non-50% midpoints or non-trivial smoothness and were approximated */
+  approximated?: boolean;
+}
+
+export interface SolidPaint {
+  type: 'solid';
+  color: Color;
+}
+
+export interface PatternPaint {
+  type: 'pattern';
+  patternName?: string;
+  patternId?: string;
+  assetId?: string;
+  scale: number;
+}
+
+export type Paint = SolidPaint | GradientPaint | PatternPaint;
+
+export interface StrokeStyle {
+  paint: Paint;
+  width: number;
+  alignment: 'inside' | 'center' | 'outside';
+  dash?: number[];
+  lineCap?: 'butt' | 'round' | 'square';
+  lineJoin?: 'miter' | 'round' | 'bevel';
+  opacity: number;
+}
+
+// ---------------------------------------------------------------------------
+// Effects (layer styles)
+// ---------------------------------------------------------------------------
+
+interface EffectBase {
+  enabled: boolean;
+  blendMode: BlendMode;
+  opacity: number;
+}
+
+export interface ShadowEffect extends EffectBase {
+  type: 'dropShadow' | 'innerShadow';
+  color: Color;
+  /** Photoshop light angle in degrees (counter-clockwise from 3 o'clock). */
+  angle: number;
+  distance: number;
+  /** Photoshop "size" in px */
+  size: number;
+  /** Photoshop spread/choke percentage 0–100 */
+  spread: number;
+}
+
+export interface GlowEffect extends EffectBase {
+  type: 'outerGlow' | 'innerGlow';
+  color?: Color;
+  gradient?: GradientPaint;
+  size: number;
+  /** spread (outer) or choke (inner), 0–100 */
+  spread: number;
+  source?: 'edge' | 'center';
+  technique?: 'softer' | 'precise';
+}
+
+export interface StrokeEffect extends EffectBase {
+  type: 'stroke';
+  paint: Paint;
+  size: number;
+  position: 'inside' | 'center' | 'outside';
+}
+
+export interface OverlayEffect extends EffectBase {
+  type: 'colorOverlay' | 'gradientOverlay' | 'patternOverlay';
+  paint: Paint;
+}
+
+/** Effects we parse and keep (so they can be re-rendered) but cannot express natively. */
+export interface OpaqueEffect extends EffectBase {
+  type: 'bevel' | 'satin';
+  params: Record<string, unknown>;
+}
+
+export type Effect = ShadowEffect | GlowEffect | StrokeEffect | OverlayEffect | OpaqueEffect;
+export type EffectType = Effect['type'];
+
+// ---------------------------------------------------------------------------
+// Masks / clipping
+// ---------------------------------------------------------------------------
+
+export interface RasterMask {
+  type: 'raster';
+  assetId: string;
+  /** mask bounds, in the node's parent coordinate space */
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** color outside the mask bounds: 0 = hidden, 255 = visible */
+  defaultColor: number;
+  /** Photoshop mask density 0–1 and feather px (already baked into the asset when non-default) */
+  density?: number;
+  feather?: number;
+}
+
+export interface VectorMask {
+  type: 'vector';
+  /** SVG path data in the node's parent coordinate space */
+  path: string;
+  fillRule: 'nonzero' | 'evenodd';
+}
+
+export type Mask = RasterMask | VectorMask;
+
+// ---------------------------------------------------------------------------
+// Typography
+// ---------------------------------------------------------------------------
+
+export interface TextRun {
+  /** character offsets into TextContent.content, end exclusive */
+  start: number;
+  end: number;
+  /** PostScript name as stored in the PSD, e.g. "Anton-Regular" */
+  fontPostScriptName?: string;
+  /** Resolved CSS family, e.g. "Anton" */
+  fontFamily: string;
+  fontWeight: number;
+  fontStyle: 'normal' | 'italic';
+  /** px, already multiplied by the text transform's vertical scale */
+  fontSize: number;
+  /** px; undefined = auto (Photoshop auto leading ≈ 120%) */
+  lineHeight?: number;
+  /** em */
+  letterSpacing: number;
+  color: Color;
+  underline?: boolean;
+  strikethrough?: boolean;
+  textTransform?: 'none' | 'uppercase';
+  fontVariantCaps?: 'normal' | 'small-caps';
+  baselineShift?: number;
+  fauxBold?: boolean;
+  fauxItalic?: boolean;
+}
+
+export interface TextParagraph {
+  align: 'left' | 'center' | 'right' | 'justify';
+  firstLineIndent?: number;
+  startIndent?: number;
+  endIndent?: number;
+  spaceBefore?: number;
+  spaceAfter?: number;
+}
+
+export interface TextContent {
+  content: string;
+  /** point text = no wrapping; box text = wraps inside width */
+  mode: 'point' | 'box';
+  runs: TextRun[];
+  paragraph: TextParagraph;
+  orientation: 'horizontal' | 'vertical';
+  /** baseline origin of the first line, in parent coordinates (from the PSD text transform) */
+  baseline?: { x: number; y: number };
+  /** true if the text is warped or on a path — cannot be reproduced natively */
+  warped?: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Rendering decisions
+// ---------------------------------------------------------------------------
+
+export type RenderStrategy = 'native' | 'svg' | 'raster' | 'hybrid';
+
+export interface RenderInfo {
+  strategy: RenderStrategy;
+  /** machine-readable reason codes, e.g. "blend:vivid-light", "effect:bevel" */
+  reasons: string[];
+  /** raster fallback asset, when strategy is raster/hybrid */
+  assetId?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Source references (for Photoshop sync)
+// ---------------------------------------------------------------------------
+
+export interface PsdSourceRef {
+  kind: 'psd';
+  sourceId: string;
+  /** Photoshop layer id (lyid) — stable within a document across saves */
+  layerId?: number;
+  /** layer names from the root group to this layer */
+  path: string[];
+  /** hash of the layer's properties (excluding pixels) */
+  descriptorHash?: string;
+  /** hash of the layer's pixels */
+  contentHash?: string;
+}
+
+export interface UserSourceRef {
+  kind: 'user';
+}
+
+export type SourceRef = PsdSourceRef | UserSourceRef;
+
+// ---------------------------------------------------------------------------
+// Nodes
+// ---------------------------------------------------------------------------
+
+export interface NodeBase {
+  id: string;
+  name: string;
+  parent: string | null;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** degrees, clockwise */
+  rotation: number;
+  /** optional full 2D affine matrix [a, b, c, d, e, f], applied with origin 0 0; overrides rotation */
+  transform?: [number, number, number, number, number, number];
+  opacity: number;
+  /** Photoshop "fill opacity": affects content but not effects */
+  fillOpacity: number;
+  visible: boolean;
+  locked: boolean;
+  blendMode: BlendMode;
+  /** this node is clipped to the alpha of the nearest non-clipped sibling below it */
+  clipped: boolean;
+  mask?: Mask;
+  effects: Effect[];
+  render: RenderInfo;
+  source?: SourceRef;
+  /** user-authored CSS declarations preserved verbatim (property → value) */
+  customCss?: Record<string, string>;
+}
+
+export interface StageNode extends NodeBase {
+  type: 'stage';
+  children: string[];
+  background?: Paint;
+}
+
+export interface GroupNode extends NodeBase {
+  type: 'group';
+  children: string[];
+}
+
+export interface ImageNode extends NodeBase {
+  type: 'image';
+  assetId: string;
+}
+
+export interface ShapeNode extends NodeBase {
+  type: 'shape';
+  primitive: 'rect' | 'ellipse' | 'path';
+  /** top-left, top-right, bottom-right, bottom-left */
+  radii?: [number, number, number, number];
+  /** SVG path data in the node's own coordinate space (0,0 = node top-left) */
+  path?: string;
+  fillRule?: 'nonzero' | 'evenodd';
+  fill?: Paint;
+  stroke?: StrokeStyle;
+}
+
+export interface TextNode extends NodeBase {
+  type: 'text';
+  text: TextContent;
+}
+
+export interface AdjustmentNode extends NodeBase {
+  type: 'adjustment';
+  kind: string;
+  params: Record<string, unknown>;
+}
+
+export interface CodeNode extends NodeBase {
+  type: 'code';
+  runtime: 'three' | 'r3f' | 'p5' | 'canvas' | 'glsl' | 'html';
+  entry: string;
+  props: Record<string, unknown>;
+}
+
+export type Node = StageNode | GroupNode | ImageNode | ShapeNode | TextNode | AdjustmentNode | CodeNode;
+export type NodeType = Node['type'];
+export type ContainerNode = StageNode | GroupNode;
+
+// ---------------------------------------------------------------------------
+// Assets & document
+// ---------------------------------------------------------------------------
+
+export interface ImageAsset {
+  kind: 'image' | 'mask';
+  /** suggested relative path in an export, e.g. "assets/images/hero.png" */
+  path: string;
+  mime: 'image/png' | 'image/webp' | 'image/jpeg';
+  width: number;
+  height: number;
+  /** encoded bytes (not serialized into composition.json) */
+  data?: Uint8Array;
+  /** raw RGBA pixels (not serialized) — kept so assets can be re-encoded */
+  rgba?: Uint8ClampedArray;
+  /** sha-256 hex of the encoded bytes or pixels */
+  hash?: string;
+}
+
+export interface FontAsset {
+  kind: 'font';
+  postScriptName: string;
+  family: string;
+  weight: number;
+  style: 'normal' | 'italic';
+  /** where the font comes from — 'unresolved' means we only know its name */
+  provider: 'user' | 'google' | 'local' | 'unresolved';
+  url?: string;
+}
+
+export type Asset = ImageAsset | FontAsset;
+
+export interface PsdSource {
+  kind: 'psd';
+  fileName: string;
+  width: number;
+  height: number;
+  colorMode: string;
+  bitDepth: number;
+  /** whether the PSD contains a flattened composite (needed for fidelity checks) */
+  hasComposite: boolean;
+}
+
+export interface CompositionDocument {
+  schemaVersion: number;
+  id: string;
+  name: string;
+  width: number;
+  height: number;
+  root: string;
+  nodes: Record<string, Node>;
+  assets: Record<string, Asset>;
+  sources: Record<string, PsdSource>;
+  /** problems found during import, e.g. unsupported color mode */
+  warnings: string[];
+}
