@@ -1,0 +1,113 @@
+# Creative coding layers
+
+Code layers run p5.js, three.js, GLSL and Canvas 2D sketches inside a composition. The goal is the
+best frame rate the machine can give: a heavy sketch must never make the editor stutter, and editing
+code must never make the sketch drop frames.
+
+Package: [`@psdc/code-runtime`](../packages/code-runtime/src). Editor surface: the lab's **Code** tab.
+
+## Architecture
+
+```
+Editor (localhost)                                          Preview (s-<layer>-<n>.localhost)
+┌────────────────────────────────────┐   postMessage        ┌──────────────────────────────────────┐
+│ CodeMirror 6 editor                │  run / pause /       │ sandboxed iframe (allow-scripts only)│
+│  ├ syntax lint from the parse tree │  resume / props /    │  runtime bootstrap                   │
+│  ├ completions (p5, THREE, GLSL)   │  dispose  ────────►  │   ├ frame scheduler (1 pump/frame)   │
+│  └ Prettier in a Web Worker        │                      │   ├ meter: fps, avg, p95, worst      │
+│ loop guard (Lezer) before each run │  ◄────────  stats    │   ├ dpr cap, WebGL context tracking  │
+│ PreviewHost per code layer         │  (2×/s = heartbeat), │   ├ errors with user line numbers    │
+│  ├ watchdog (3 s without heartbeat)│  errors, console     │   └ console forwarding (batched)     │
+│  └ pause when hidden / off-screen  │  (batched, capped)   │  import map → vendored three / p5    │
+└────────────────────────────────────┘                      └──────────────────────────────────────┘
+```
+
+### Why a different *site*, not just an iframe
+
+Chromium only gives an iframe its own renderer process (and therefore its own main thread) when it
+is cross-*site*: a different scheme or registrable domain. `preview.example.com` inside
+`example.com` shares the editor's process and main thread. Every `*.localhost` name is its own site,
+so the lab uses `s-<layer>-<n>.localhost`; production needs a separate registrable domain, like
+Observable's `observableusercontent.com` or CodeSandbox's `*.csb.app`.
+
+The layer name gives **one process per code layer**, so sketches can't slow each other down either.
+
+**Measured.** These figures come from the lab on a 144 Hz display.
+
+- Four sketches (three.js, p5, GLSL, canvas) run at the same time, each at 144 fps with 6.9 ms frames.
+- A three.js scene with 20,000 instanced cubes, whose matrices are recomputed on the CPU every frame, also runs at 144 fps.
+- While it runs, typing in the editor costs one display frame per keystroke: p95 7.3 ms. The editor recorded no frames over 50 ms.
+
+### Fixes for problems found in testing
+
+| Problem found | Fix |
+|---|---|
+| When several previews share a process, Chromium runs each document's `requestAnimationFrame` callbacks once per preview, about 4× per vsync with an identical timestamp. Every sketch would draw 2–4× per frame for nothing. | The runtime's frame scheduler runs all rAF callbacks from one native callback, at most once per distinct timestamp. It also gives each layer its own site. |
+| A sketch stuck in an endless loop keeps its renderer process busy forever. Removing the iframe doesn't kill the process, and Chromium **reuses it for the next same-site preview**, so no new preview loaded for at least 12 s. | **Loop guard:** loops are instrumented and stopped after 1 s, with the line number. **Watchdog:** any other freeze is caught. **Site rotation:** after a freeze the layer moves to `…-<n+1>.localhost`, a fresh process. |
+| When a resume message raced the first frame, the frame meter double-counted. | There is exactly one meter registration, scheduled through the frame scheduler. |
+| 30 rapid reloads of a WebGL sketch could exhaust the browser's limit of about 16 live contexts. | Every run gets a fresh iframe. The old one first releases its contexts (`WEBGL_lose_context`). |
+
+## Editing
+
+| Capability | How |
+|---|---|
+| Editor | CodeMirror 6. It renders only visible lines, so long sketches stay fast. |
+| Highlighting | JavaScript via `@codemirror/lang-javascript`; GLSL via a small tokenizer. |
+| Lint | Syntax errors come from the incremental parse tree (no extra parser). Runtime errors from the preview are drawn on their line. |
+| Completion | Scope-aware local names. Also p5 globals and hooks, `THREE.*` classes, GLSL built-ins and the `psdc` API. |
+| Formatting | Prettier 3 (standalone, babel + estree) in a Web Worker, loaded on first use. **Shift+Alt+F** formats. |
+| Running | Changes re-run 400 ms after the last edit, but only when the code parses: the last good frame stays up while you type. **Ctrl/⌘+Enter** or **Ctrl/⌘+S** runs immediately. |
+| Props | `psdc.props` values appear in the inspector (number, color, boolean, text). Changing one calls `psdc.onProps(cb)` with no reload. In GLSL, numeric props become uniforms (`props.speed` → `u_speed`). |
+| Console | `console.*` output is batched every 100 ms, capped at 500 entries per run and 300 kept. |
+| Endless loops | Stopped after 1 s with *"An endless loop was stopped at line N"*. Add `// psdc-noprotect` to opt out. |
+
+## Runtimes
+
+| Runtime | Code | Notes |
+|---|---|---|
+| `three` | ES module; `import * as THREE from 'three'` and `three/addons/…` resolve through an import map to vendored files | `renderer.setPixelRatio(devicePixelRatio)`: the runtime caps it at the layer's `pixelRatio` (default 2). |
+| `p5` | Global mode (`setup`/`draw`) or instance mode | p5 2.x only auto-starts at page load, so the runtime starts global mode itself. |
+| `glsl` | Fragment shader | `u_time`, `u_resolution`, `u_mouse`, `fragColor` provided; compile errors are reported with the line. |
+| `canvas` / `html` | ES module | Anything the DOM allows. |
+
+All sketches get `alpha`/transparent backgrounds by default, so a code layer composites with the
+layers below it.
+
+## Research summary (2026-11)
+
+- **Editor: CodeMirror 6 over Monaco.**
+  - CM6 is about 50–200 kB against Monaco's 1–5 MB. It works on touch, and renders only the viewport.
+  - Replit and Sourcegraph moved from Monaco to CM6 for these reasons.
+  - Monaco's one advantage, built-in TypeScript IntelliSense, can be matched with the TS language service in a worker (`@valtown/codemirror-ts`), which is the planned upgrade.
+- **Bundling: none needed.**
+  - The import map plus Blob URLs avoid esbuild-wasm (about 8 MB, more than 2 s to initialise) and `@babel/standalone`, the slowest option.
+  - Sucrase is the choice once TS/JSX sketches are supported.
+- **Isolation: OffscreenCanvas plus a worker suits three.js and GLSL only.** p5 needs the DOM. A cross-site iframe covers every runtime and still isolates the main thread.
+- **Measuring:**
+  - an in-sketch rAF meter (average, p95, worst);
+  - the Long Animation Frames API in the editor ("Editor jank", Chromium 123+), to prove the editor stays smooth.
+
+Sources:
+- CodeMirror vs Monaco: <https://pkgpulse.com/guides/monaco-editor-vs-codemirror-6-vs-sandpack-in-browser-2026>, <https://blog.replit.com/codemirror>, <https://sourcegraph.com/blog/migrating-monaco-codemirror>
+- Chromium out-of-process iframes and renderer architecture: <https://www.chromium.org/developers/design-documents/oop-iframes/>, <https://developer.chrome.com/docs/chromium/renderingng-architecture>
+- Observable's security model: <https://observablehq.com/@observablehq/security-model>
+- Sandpack's self-hosted bundler: <https://sandpack.codesandbox.io/docs/advanced-usage/client>
+- p5.js editor preview domain: <https://github.com/processing/p5.js-web-editor/discussions/2668>
+- Loop protection: <https://github.com/jsbin/loop-protect>, <https://blog.codepen.io/2014/10/29/preventing-infinite-loops-grid>
+- Long Animation Frames API: <https://developer.chrome.com/docs/web-platform/long-animation-frames>
+- Faster Sandpack transpiler: <https://codesandbox.io/blog/the-journey-to-a-faster-sandpack-transpiler>
+
+## Limitations and next steps
+
+- **Z-order in the editor.** Previews draw above the composition, because they live in another document and can't interleave with its layers. Opacity and blend mode do apply. The export (Phase 7) will mount sketches in place.
+- **Export.** Code layers are emitted as empty, marked containers. Still to come:
+  - bundling each sketch into `js/code/`;
+  - a fallback still frame;
+  - mounting it inside the stage.
+- **A frozen process lives until the tab closes.** The page can't kill it; the loop guard prevents almost all such cases.
+- **Planned:**
+  - TypeScript IntelliSense in a worker, using `@types/three` and p5's types;
+  - TS/JSX sketches via Sucrase;
+  - an OffscreenCanvas worker mode for three.js and GLSL;
+  - multi-file sketches;
+  - R3F.

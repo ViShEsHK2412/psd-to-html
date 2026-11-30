@@ -14,6 +14,27 @@ through the CSS editor with zero edits, hostile input (unterminated comments, 50
 open braces, NUL bytes) must never throw, and 300 deterministic random declaration edits must always leave a
 valid document that re-emits.
 
+Layer operations (`packages/editor-core/test/structure.test.ts`) are tested for exact undo, canvas positions
+kept across reparenting, clip-chain rules, 5,000 layers with 500-deep nesting (group, move into the deepest
+group, duplicate a 1,000-node subtree, delete, ungroup, then undo everything) and a 400-step random fuzz of
+mixed operations with undo/redo that must always leave a valid, emittable document.
+
+The sketch runtime (`packages/code-runtime/test`) has two suites:
+
+- **Loop guard** (Node): every loop form (labels, no braces, do…while, for…of/in, nesting, adjacent loops,
+  loops in strings/comments/regexes), unchanged behaviour and line count, endless loops stopped with the
+  right line, a 300-program fuzz comparing results with and without the guard, and 5,000 loops in ~200 KB.
+- **Real Chrome** (skipped without Chrome): previews on another site (opaque origin); the host keeps
+  rendering (> 30 frames in 2 s) while a sketch is frozen, the watchdog stops it and the next run starts on
+  a fresh site; guarded loops stop with a line number; syntax/runtime/GLSL errors by line; pause holds
+  frames and resume restarts them; rapid pause/resume never double-counts; reported fps never exceeds the
+  display refresh for any runtime; four previews in one process each run their callbacks once per frame;
+  live props; p5 and GLSL; 30 rapid WebGL reloads with no context exhaustion.
+
+Measured in the lab (144 Hz display): four sketches at 144 fps each, a 20,000-instance three.js scene at
+144 fps while typing in the editor at one frame per keystroke (p95 7.3 ms), zero editor frames over 50 ms.
+See [CREATIVE-CODING.md](CREATIVE-CODING.md).
+
 `npm run batch -- fixtures/corpus` is an additional smoke test: it converts every real Photoshop file in a folder and summarizes failures and approximation reasons.
 
 ## Stress & complexity scenarios

@@ -41,6 +41,19 @@ Tracks what is implemented against [PLAN.md](../PLAN.md) and the measured fideli
 - CSS source editing synced with the design (`@psdc/css-sync`): edits to the generated stylesheet map back to
   layer properties; everything else is kept as per-layer custom CSS; editor transactions make one CSS edit one
   undo step. Tested for zero-edit round trips on every stress scenario, hostile input and a 300-edit fuzz.
+- Layer operations in editor-core: move between groups, reorder (Photoshop Arrange), duplicate, delete, group,
+  ungroup and add, each one undo step; canvas positions and text baselines preserved; clip chains kept valid.
+- Lab: multi-select (Ctrl/Shift), drag-and-drop in the layer tree with drop indicators and keyboard
+  alternatives (Ctrl+] / [), Ctrl+J / Ctrl+G / Shift+Ctrl+G / Delete with an Undo toast, inline rename (F2).
+- Lab workspace: LeetCode-style resizable panes (live gutters, collapse to rails, maximize/restore,
+  remembered layout, keyboard-operable separators), no horizontal scroll at 320px.
+
+**Phase 6 – Creative coding** ⏳ (started early, see [CREATIVE-CODING.md](CREATIVE-CODING.md))
+- `@psdc/code-runtime`: p5.js, three.js, GLSL and canvas sketches in sandboxed cross-site iframes (one process
+  per code layer), frame meter, watchdog with fresh-site restart, loop guard, pause, dpr cap, WebGL cleanup,
+  frame scheduler that removes duplicate animation frames.
+- Lab Code tab: CodeMirror 6 editor with lint, completions and Prettier in a worker; live stats (fps, p95,
+  worst, editor jank); live props; console; code layers on the canvas with opacity and blend mode.
 
 ## Fidelity history
 

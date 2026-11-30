@@ -217,8 +217,9 @@ packages/
 ├── model/          @psdc/model       composition document model, tree helpers, validation
 ├── import-psd/     @psdc/import-psd  PSD → model (colors, blend modes, gradients, paths, text, effects, masks)
 ├── emit-web/       @psdc/emit-web    model → HTML/CSS/SVG, conversion report, project export
-├── editor-core/    @psdc/editor-core command-based editing, undo/redo, transactions, geometry
+├── editor-core/    @psdc/editor-core command-based editing, undo/redo, transactions, layer operations, geometry
 ├── css-sync/       @psdc/css-sync    edited CSS → model edits + preserved custom CSS
+├── code-runtime/   @psdc/code-runtime isolated p5 / three.js / GLSL sketch runtime, loop guard, watchdog
 └── fidelity/       @psdc/fidelity    headless Chrome render + pixel diff against the PSD composite
 tools/
 ├── cli/            convert, batch, fidelity, inspect
@@ -227,7 +228,8 @@ tools/
 docs/
 ├── PROGRESS.md     implemented phases, fidelity baseline, known gaps
 ├── TESTING.md      test levels, stress scenarios and measured results
-└── DESIGN.md       design system for every UI in the project
+├── DESIGN.md       design system for every UI in the project
+└── CREATIVE-CODING.md  code layers: architecture, performance, research
 PLAN.md             research report and full architecture plan
 ```
 
@@ -237,7 +239,7 @@ The packages are TypeScript source consumed directly (no build step); Node runs 
 ## Testing
 
 ```sh
-npm test                    # 94 unit, complexity and fuzz tests
+npm test                    # 143 unit, complexity, fuzz and real-browser tests
 npm run stress              # full-size stress scenarios
 npm run stress -- --heavy   # includes a 6000×6000 canvas (≈2 GB RAM)
 npm run fidelity -- fixtures/corpus
@@ -271,9 +273,9 @@ architecture — is in [PLAN.md](PLAN.md).
 | 1 | PSD inspection and normalization | ✅ |
 | 2 | Core HTML/CSS conversion and export | ✅ first pass |
 | 3 | Visual fidelity: adjustment layers ✅, real font metrics, effect calibration, raster backends | ⏳ in progress |
-| 4 | Visual editor: canvas, layer panel, inspector, CSS editor in sync | ⏳ in progress: editor core, undo/redo, property editing, canvas drag/resize/snap, CSS source sync |
+| 4 | Visual editor: canvas, layer panel, inspector, CSS editor in sync | ⏳ in progress: editor core, undo/redo, property editing, canvas drag/resize/snap, CSS source sync, layer operations, multi-select, resizable workspace |
 | 5 | Photoshop synchronization (UXP plugin, incremental re-import, preserving edits) | planned |
-| 6 | Creative coding layers: Three.js, p5.js, Canvas, GLSL | planned |
+| 6 | Creative coding layers: Three.js, p5.js, Canvas, GLSL | ⏳ started: isolated runtime, code editor, live stats ([details](docs/CREATIVE-CODING.md)) |
 | 7 | Export polish: single-file mode, WebP/AVIF, font embedding | planned |
 
 ## Acknowledgements
@@ -282,6 +284,8 @@ architecture — is in [PLAN.md](PLAN.md).
 - [PhotoCraft corpus](https://github.com/storytold/photocraft-corpus) (MIT/Apache-2.0) — Photoshop-authored test files
 - [pixelmatch](https://github.com/mapbox/pixelmatch) (ISC), [fast-png](https://github.com/image-js/fast-png) (MIT),
   [Playwright](https://github.com/microsoft/playwright) (Apache-2.0)
+- [Lezer](https://lezer.codemirror.net) (MIT) — JavaScript parsing for the loop guard;
+  [three.js](https://threejs.org) (MIT) and [p5.js](https://p5js.org) (LGPL-2.1, loaded unmodified as a separate file) — sketch runtimes
 
 ## License
 

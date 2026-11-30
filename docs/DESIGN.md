@@ -20,7 +20,7 @@ then build.
 ## 1. Principles
 
 1. **The tool disappears; the artwork is the color.** Chrome is monochrome (white alpha on near-black),
-   so the user's design is the only thing with hue. The single exception is the canvas selection color.
+   so the user's design is the only thing with hue. The single exception is the selection blue (`--selection`).
 2. **The whole row is the control.** A 36px row carries the label on the left and the value on the right.
    No boxed inputs, no separate label column; a slider's fill *is* the row's background.
 3. **Data reads as data.** Every number a user reads or edits is monospaced with tabular figures.
@@ -73,6 +73,8 @@ Measured contrast on `--bg-panel`: primary 17.5:1, section 9.6:1, label 7.3:1, t
 
 **Canvas selection** — the one non-neutral UI color, because a white or gray outline disappears on light
 artwork: selected `2px solid #3d9bff`, hover `1px solid rgb(61 155 255 / .7)`, drawn *inside* the preview iframe.
+The same token (and only it) marks other "this is what you are manipulating" states: an active or focused
+pane gutter, a layer drop target, a toggled-on tool (`aria-pressed`) and the inline rename field.
 
 **Danger** (`--danger`, `--danger-surface`) is reserved for errors and destructive actions; **warning**
 (`--warning-surface`) for document warnings and approximation reason tags. Never use either decoratively.
@@ -155,6 +157,13 @@ All live in `lab/src/ui/` (the editor will promote them to a shared package).
 | **Tooltip** | 12px text on `--bg-elevated`, 1px border, menu shadow, optional `kbd`. 500ms open delay, instant between tooltips, scales from the trigger (`var(--transform-origin)`). Never the only source of a name: the trigger keeps its `aria-label`. | Base UI `Tooltip` |
 | **Text area row** | Label above a full-width textarea on `--surface-active`; edits coalesce per field, blur seals the undo step. | `<textarea>` |
 | **On/Off control** | Two-option segmented radio (DialKit toggle), used for visibility and effect enable. | Segmented `kind="radio"` |
+| **Gutter** (pane separator) | 8px track, transparent. At rest a 2×20px grip in `--border-hover`; on hover, drag or keyboard focus the grip becomes a full-length 2px line in `--selection`, instantly (no transition). `ew-resize` cursor. | react-resizable-panels `Separator` (`role="separator"`, arrows/Home/End/Enter) |
+| **Pane rail** | A collapsed side pane: 40px full-height button with the pane name written vertically; click or Enter expands. | `<button aria-label="Expand …">` |
+| **Pane controls** | Maximize/restore (`aria-pressed`) and collapse icon buttons at the end of each pane header, with tooltips. | `<button>` + Tooltip |
+| **Menu** | 180px+ popup on `--bg-elevated`, 4px inset, 32px items, highlighted item on `--surface-strong`; scales from the trigger in 150ms. Escape closes and returns focus. | Base UI `Menu` |
+| **Toast** | Bottom-center on `--bg-elevated` with border and panel shadow; message, optional verb button ("Undo") and a dismiss button. Stays until dismissed, undone or the next undo. Fades/rises 8px in 200ms (reduced motion: none). | `role="status"` region |
+| **Code editor** | CodeMirror 6 with the CSS editor's theme, fold + lint gutters, search panel at the top, completion popup. Fills the remaining height of its pane (min 280px). | CodeMirror 6 |
+| **Stat strip** | Five cells on `--surface` (label 12px tertiary, mono value): FPS, Frame, p95, Worst, Editor jank. | `<dl>` |
 
 ### Component sources
 
@@ -207,17 +216,45 @@ All sizes stay constant on screen at any zoom (multiplied by `--inv = 1 / zoom`)
 | Undo | One gesture (drag, resize, a run of nudges) is one undo step. |
 | Motion | None: manipulation tracks the pointer directly; nothing eases after release. |
 
+### Layer operations
+
+| Action | Pointer | Keyboard |
+|---|---|---|
+| Select | click; Ctrl/⌘+click toggles; Shift+click selects a range; Shift+click on the canvas adds | ↑/↓, Shift+↑/↓ extends, Ctrl+Space toggles |
+| Reorder / move into a group | drag rows (4px threshold): a 2px `--selection` line shows "above/below" at the target's indent; the middle half of a group row highlights the group ("inside"); Escape cancels | Ctrl+] / Ctrl+[ one step, Shift+Ctrl+] / [ to the top / bottom (the WCAG 2.5.7 alternative) |
+| Duplicate | toolbar button | Ctrl+J (copies go directly above, named "… copy", "… copy 2") |
+| Group / ungroup | toolbar buttons | Ctrl+G / Shift+Ctrl+G |
+| Delete | toolbar button | Delete / Backspace; a toast offers **Undo** (undo beats confirmation) |
+| Rename | double-click the name | F2; Enter commits, Escape cancels |
+
+Rows being dragged fade to 40%; a ghost label (name or "N layers") follows the pointer; the tree
+auto-scrolls within 40px of its edges. Every operation is one undo step and never moves anything on
+the canvas (positions are converted when a layer changes group).
+
+### Code layers (Code tab)
+
+Order top to bottom: toolbar (runtime chip, status dot + label, Run, Pause/Resume, Interact),
+stat strip, error notice (when present, with "Run again"), editor, one-line hint/status, Props
+section (number fields, color, checkbox, text), Console (`role="log"`, warn/error colored, Clear).
+Status dot colors reuse the category palette: running `--cat-native`, starting `--cat-svg`,
+paused `--cat-approximated`, error/stopped `--danger` (always with a text label).
+Empty state: "Add a code layer" with one button per template. Details: [CREATIVE-CODING.md](CREATIVE-CODING.md).
+
 ### Layout of a workspace
 
 ```
-┌ topbar: brand · Open PSD · Sample files · status (role=status) ··· Open in new tab · [Download ZIP] ┐
-├ Layers panel (264px) ┬ canvas toolbar: view modes (1–5) ··· zoom ┬ Inspector (360px)               ┤
-│ tree                 │ canvas frame (dot grid, artboard)          │ tabs: Report Layer CSS HTML JSON │
-└──────────────────────┴────────────────────────────────────────────┴──────────────────────────────────┘
+┌ topbar: brand · Open PSD · Sample files · status (role=status) ··· Undo Redo · Open in new tab · [Download ZIP] ┐
+├ Layers ⋮ (20%)        ┃ canvas toolbar: view modes (1–5) ··· zoom ⋮ ┃ Inspector ⋮ (28%)                       ┤
+│ actions: code·group…  ┃ canvas frame (dot grid, artboard)           ┃ tabs: Report Layer Code CSS HTML JSON    │
+└───────────────────────┸─────────────────────────────────────────────┸──────────────────────────────────────────┘
+                        ┃ = 8px gutter (drag, keyboard, double-click resets)   ⋮ = pane controls
 ```
 
-Panels are 8px apart on `--bg-app`. Below 1100px the side panels narrow (220/300px); below 860px
-everything stacks in one column and the page scrolls.
+Panes are resizable like LeetCode's layout: live resize, minimums (layers 200px, canvas 320px,
+inspector 260px), side panes collapse to a 40px rail when dragged past their minimum, double-click a
+pane header (or its maximize button) to maximize it and again (or Escape) to restore. The layout is
+remembered per browser. Below 860px everything stacks in one column, resizing is off and the page
+scrolls (no horizontal scroll at 320px).
 
 ## 4. Interaction & motion rules
 
@@ -289,6 +326,9 @@ Run the `better-interface` review (it routes to the six `better-*` skills) on th
 | Hash marks / handle shown only on hover | Thumb always faintly visible (35%) | Discoverability of the slider position |
 | Hover styles unconditional | Behind `@media (hover: hover)` | better-ui: no stuck hover on touch |
 | Some transitions not gated | All movement gated behind `prefers-reduced-motion` | better-accessibility |
-| Monochrome only | One blue selection color on the canvas | Selection must be visible on any artwork |
+| Monochrome only | One blue (`--selection`) for selection, active gutters and drop targets | Selection and manipulation state must be visible on any artwork |
 | Custom select dropdown | Native `<select>` styled as a row | Platform first (keyboard, screen readers, mobile) |
 | Categories (not in reference) | Shape + color + text | Never color alone (WCAG 1.4.1) |
+| LeetCode gutters: no ARIA, no keyboard | `role="separator"` with arrows/Home/End/Enter and a focus-visible line | WCAG 2.1.1 keyboard, 2.5.7 dragging alternative |
+| LeetCode gutter hover blue `#007aff`/`#1a90ff` | Our `--selection` `#3d9bff` | One accent, one meaning |
+| Panel maximize only by double-click | Also a maximize/restore button and Escape | Double-click is not discoverable or keyboard-operable |
