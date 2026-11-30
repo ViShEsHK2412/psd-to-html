@@ -311,7 +311,7 @@ export function runtimeBootstrap() {
       },
     };
     if (msg.paused) paused = true;
-    scheduleMeter();
+    if (!msg.standalone) scheduleMeter();
 
     var started = function () {
       send({ type: 'started', runtime: msg.runtime });
@@ -330,8 +330,20 @@ export function runtimeBootstrap() {
       return;
     }
     if (msg.runtime === 'p5') {
+      if (msg.standalone && window.fetch) {
+        // p5 fetches its error-message translations at load (a local file, then a CDN) and ignores
+        // failures; exports stay offline, so answer those two requests locally.
+        var realFetch = window.fetch;
+        window.fetch = function (input) {
+          var url = String((input && input.url) || input);
+          if (/\/translations\/|^\.\/[\w-]+\.json$/.test(url)) return Promise.reject(new Error('offline export'));
+          return realFetch.apply(this, arguments);
+        };
+      }
       loadScript(msg.libs.p5)
         .then(function () {
+          // Exports are production pages: no friendly-error system (it also fetches translations from a CDN).
+          if (msg.standalone && window.p5) window.p5.disableFriendlyErrors = true;
           userUrl = blobUrl(msg.code, 'text/javascript');
           return loadScript(userUrl);
         })
@@ -348,7 +360,7 @@ export function runtimeBootstrap() {
     // Module sketches (three, canvas, html): bare imports resolve through an import map.
     var map = document.createElement('script');
     map.type = 'importmap';
-    map.textContent = JSON.stringify({ imports: { three: msg.libs.three, 'three/addons/': msg.libs.threeAddons } });
+    map.textContent = JSON.stringify({ imports: msg.importMap || { three: msg.libs.three, 'three/addons/': msg.libs.threeAddons } });
     document.head.appendChild(map);
     userUrl = blobUrl(msg.code, 'text/javascript');
     var s = document.createElement('script');
@@ -360,6 +372,9 @@ export function runtimeBootstrap() {
     };
     document.head.appendChild(s);
   };
+
+  // Exported pages call this directly (no host).
+  window.__psdcRun = run;
 
   window.addEventListener('message', function (e) {
     if (e.source !== parentWin) return;

@@ -19,6 +19,10 @@ export interface RunMessage {
   libs: LibraryUrls;
   /** start paused (e.g. the preview is hidden) */
   paused?: boolean;
+  /** full import map for module sketches (exports inline their libraries); overrides `libs` */
+  importMap?: Record<string, string>;
+  /** an exported page: no host, so no frame meter */
+  standalone?: boolean;
 }
 
 export interface LibraryUrls {

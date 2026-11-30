@@ -4,3 +4,4 @@ export { PreviewHost, observeLongFrames, type PreviewHostOptions, type PreviewSt
 export { TEMPLATES } from './templates.ts';
 export { runtimeBootstrap } from './bootstrap.ts';
 export { guardLoops, NO_PROTECT, type GuardResult } from './loop-guard.ts';
+export { exportSketchPage, resolveSpecifier, type LibraryReader, type SketchExport } from './export.ts';

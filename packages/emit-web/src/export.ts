@@ -147,6 +147,11 @@ export interface ExportOptions {
   page?: HtmlPageOptions;
   /** include reference/photoshop-composite.png and reference/report.html (default true) */
   reference?: boolean;
+  /**
+   * Standalone pages for code layers (node id → HTML, see @psdc/code-runtime exportSketchPage):
+   * written to code/<id>.html and embedded as iframes, so sketches run in the export.
+   */
+  codePages?: Record<string, string>;
 }
 
 /**
@@ -185,6 +190,7 @@ export function exportProject(doc: CompositionDocument, opts: ExportOptions = {}
     // Masks are embedded: browsers block CSS mask images loaded from file://.
     separateMaskCss: true,
     maskAssetUrl: (id, asset) => (asset.kind === 'font' ? '' : `data:image/png;base64,${toBase64(png(id, asset))}`),
+    codeFrameUrl: (id) => (opts.codePages?.[id] !== undefined ? `code/${codeFileName(id)}.html` : undefined),
   });
   const title = opts.page?.title ?? doc.name;
   const files = new Map<string, string | Uint8Array>();
@@ -208,6 +214,7 @@ ${result.maskCss}`,
   files.set('css/tokens.css', tokensCss(doc, result));
   files.set('css/composition.css', `/*\n * composition.css — generated from ${doc.sources.psd?.fileName ?? doc.name}\n * One rule per Photoshop layer, in stacking order (bottom → top).\n * Each comment shows: layer path · layer type · conversion category.\n */\n\n${result.css}`);
   files.set('js/fit.js', FIT_JS);
+  for (const [id, html] of Object.entries(opts.codePages ?? {})) if (doc.nodes[id]?.type === 'code') files.set(`code/${codeFileName(id)}.html`, html);
 
   for (const id of result.usedAssets) {
     const asset = doc.assets[id];
@@ -452,3 +459,8 @@ ${rows}
 }
 
 export type { Asset };
+
+/** Safe file name for a code layer page. */
+function codeFileName(id: string): string {
+  return id.replace(/[^a-zA-Z0-9_-]+/g, '-');
+}
