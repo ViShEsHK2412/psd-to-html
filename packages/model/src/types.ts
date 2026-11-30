@@ -59,6 +59,11 @@ export interface GradientStop {
   /** 0–1 */
   offset: number;
   color: Color;
+  /**
+   * Where the midpoint between this stop and the next one sits, as a fraction (0–1) of the
+   * distance between them. 0.5 = linear. Maps to a CSS color hint.
+   */
+  midpoint?: number;
 }
 
 export type GradientKind = 'linear' | 'radial' | 'angle' | 'reflected' | 'diamond';
@@ -162,7 +167,7 @@ export type EffectType = Effect['type'];
 export interface RasterMask {
   type: 'raster';
   assetId: string;
-  /** mask bounds, in the node's parent coordinate space */
+  /** mask bounds, in node-local coordinates (0,0 = node top-left) */
   x: number;
   y: number;
   width: number;
@@ -176,7 +181,7 @@ export interface RasterMask {
 
 export interface VectorMask {
   type: 'vector';
-  /** SVG path data in the node's parent coordinate space */
+  /** SVG path data in node-local coordinates (0,0 = node top-left) */
   path: string;
   fillRule: 'nonzero' | 'evenodd';
 }
@@ -302,6 +307,8 @@ export interface NodeBase {
   source?: SourceRef;
   /** user-authored CSS declarations preserved verbatim (property → value) */
   customCss?: Record<string, string>;
+  /** importer-specific facts that don't belong in the visual model (e.g. smart object type) */
+  meta?: Record<string, unknown>;
 }
 
 export interface StageNode extends NodeBase {

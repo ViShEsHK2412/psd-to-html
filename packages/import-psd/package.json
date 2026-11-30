@@ -1,0 +1,13 @@
+{
+  "name": "@psdc/import-psd",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@psdc/model": "workspace:*",
+    "ag-psd": "34.2.3"
+  }
+}
