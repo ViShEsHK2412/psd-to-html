@@ -87,6 +87,37 @@ describe('Editor', () => {
     expect((ed.document.nodes.txt as TextNode).text.baseline).toEqual({ x: 40, y: 110 });
   });
 
+  it('groups updates in a transaction into one undo step with one notification', () => {
+    const ed = createEditor(doc());
+    const listener = vi.fn();
+    ed.subscribe(listener);
+    ed.transaction('Apply CSS', () => {
+      ed.update('box', { x: 1 });
+      ed.update('txt', { opacity: 0.5 });
+      ed.update('box', { x: 2 });
+    });
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(ed.getState().undoLabel).toBe('Apply CSS');
+    expect(ed.document.nodes.box!.x).toBe(2);
+    ed.undo();
+    expect(ed.document.nodes.box!.x).toBe(10);
+    expect(ed.document.nodes.txt!.opacity).toBe(1);
+    ed.redo();
+    expect(ed.document.nodes.box!.x).toBe(2);
+  });
+
+  it('rolls back a failed transaction', () => {
+    const ed = createEditor(doc());
+    expect(() =>
+      ed.transaction('Broken', () => {
+        ed.update('box', { x: 99 });
+        ed.update('missing', { x: 1 });
+      }),
+    ).toThrow(/Node not found/);
+    expect(ed.document.nodes.box!.x).toBe(10);
+    expect(ed.getState().canUndo).toBe(false);
+  });
+
   it('scales a linked raster mask with its layer', () => {
     const d = doc();
     d.nodes.box!.mask = { type: 'raster', assetId: 'm', x: 10, y: 5, width: 80, height: 40, defaultColor: 0 };

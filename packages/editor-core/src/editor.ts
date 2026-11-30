@@ -140,7 +140,44 @@ export class Editor {
 
   // ---------------------------------------------------------------------------
 
+  /**
+   * Groups every update made inside `fn` into one undo step (e.g. a CSS edit touching many layers).
+   * Listeners are notified once at the end. If `fn` throws, the changes made so far are rolled back.
+   */
+  transaction(label: string, fn: () => void): void {
+    if (this.pending) {
+      fn();
+      return;
+    }
+    const startDoc = this.doc;
+    this.pending = { label, changes: [], time: Date.now() };
+    try {
+      fn();
+    } catch (err) {
+      this.doc = startDoc;
+      this.pending = undefined;
+      throw err;
+    }
+    const cmd = this.pending;
+    this.pending = undefined;
+    if (!cmd.changes.length) return;
+    this.undoStack.push(cmd);
+    this.redoStack = [];
+    this.emit();
+  }
+
+  private pending: Command | undefined;
+
   private commit(cmd: Command): void {
+    if (this.pending) {
+      this.doc = applyChanges(this.doc, cmd.changes, 'after');
+      for (const c of cmd.changes) {
+        const existing = this.pending.changes.find((e) => e.nodeId === c.nodeId && e.path === c.path);
+        if (existing) existing.after = c.after;
+        else this.pending.changes.push(c);
+      }
+      return;
+    }
     const last = this.undoStack[this.undoStack.length - 1];
     const merge = last && cmd.coalesce && last.coalesce === cmd.coalesce && cmd.time - last.time <= this.coalesceMs;
     this.doc = applyChanges(this.doc, cmd.changes, 'after');
