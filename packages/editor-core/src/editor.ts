@@ -162,6 +162,11 @@ export class Editor {
     return this.structural('Group layers', (d) => ops.group(d, ids, name));
   }
 
+  /** Sets a group's exact child order (bottom first), moving listed layers in from elsewhere. */
+  arrange(parentId: string, ordered: readonly string[]): void {
+    this.structural('Reorder layers', (d) => ops.arrange(d, parentId, ordered));
+  }
+
   /** Adds a new layer (top-most by default); returns its id. */
   add(node: Node, parentId?: string, index?: number, label = 'Add layer'): string {
     return this.structural(label, (d) => ops.add(d, node, parentId, index));

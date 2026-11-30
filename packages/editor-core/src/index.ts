@@ -2,3 +2,4 @@ export { Editor, createEditor, getPath, setPath, type Change, type Command, type
 export { Draft, topLevel, type ReorderDirection } from './structure.ts';
 export { resizeRect, snapRect, snapTargets, HANDLES, type Handle, type Rect, type SnapResult } from './geometry.ts';
 export { resolveClick, resolveDoubleClick, selectChildren, selectParents, selectSibling, marqueeHits, childOnPath } from './select.ts';
+export { parseExpression } from './math.ts';

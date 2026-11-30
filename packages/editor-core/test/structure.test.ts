@@ -301,3 +301,22 @@ describe('adding layers', () => {
     expect(Object.keys(ed.document.nodes).sort()).toEqual(Object.keys(fixture().nodes).sort());
   });
 });
+
+describe('arrange', () => {
+  it('sets an exact child order and pulls layers in from other groups', () => {
+    const doc = fixture();
+    const ed = createEditor(doc);
+    ed.arrange('stage', ['d', 'a', 'g']);
+    expect(kids(ed, 'stage')).toEqual(['d', 'a', 'g']);
+    ed.arrange('g', ['t', 'a', 'b', 'c']);
+    expect(kids(ed, 'g')).toEqual(['t', 'a', 'b', 'c']);
+    expect(kids(ed, 'stage')).toEqual(['d', 'g']);
+    expect(absolutePosition(ed.document, 'a')).toEqual({ x: 5, y: 5 });
+    valid(ed);
+    expect(() => ed.arrange('g', ['g'])).not.toThrow(); // a group can't contain itself: ignored
+    valid(ed);
+    ed.undo();
+    ed.undo();
+    expect(ed.document.nodes).toEqual(withEdited(doc, ed.document).nodes);
+  });
+});

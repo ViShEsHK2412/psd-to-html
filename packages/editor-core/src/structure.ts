@@ -382,3 +382,22 @@ export function add(d: Draft, node: Node, parent: string = d.root, index?: numbe
   normalizeClips(d, parent);
   return id;
 }
+
+/**
+ * Sets `parent`'s children to exactly `ordered` (paint order, bottom first): layers listed that
+ * live elsewhere are moved in (keeping their canvas position); unlisted children keep their
+ * relative order on top. Used by HTML editing, where the markup order is the paint order.
+ */
+export function arrange(d: Draft, parent: string, ordered: readonly string[]): void {
+  const p = d.node(parent);
+  if (!isContainer(p)) throw new Error(`Layer ${p.name} cannot contain other layers`);
+  const ids = ordered.filter((id, i) => d.has(id) && id !== d.root && ordered.indexOf(id) === i && !d.contains(id, parent));
+  const foreign = ids.filter((id) => d.node(id).parent !== parent);
+  if (foreign.length) moveNodes(d, foreign, parent, d.children(parent).length);
+  const listed = new Set(ids);
+  const current = d.children(parent);
+  const rest = current.filter((c) => !listed.has(c));
+  const next = [...ids, ...rest];
+  if (next.some((id, i) => id !== current[i])) d.set(parent, 'children', next);
+  normalizeClips(d, parent);
+}

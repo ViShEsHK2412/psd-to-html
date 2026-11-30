@@ -312,6 +312,10 @@ export interface NodeBase {
   source?: SourceRef;
   /** user-authored CSS declarations preserved verbatim (property → value) */
   customCss?: Record<string, string>;
+  /** HTML element to emit instead of the default (e.g. "h2", "section", "button"); see emit-web ALLOWED_TAGS */
+  tag?: string;
+  /** extra HTML attributes (id, title, role, aria-*, data-*, lang, dir, alt, href); sanitized on emit */
+  attributes?: Record<string, string>;
   /** importer-specific facts that don't belong in the visual model (e.g. smart object type) */
   meta?: Record<string, unknown>;
 }
