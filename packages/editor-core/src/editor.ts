@@ -1,0 +1,242 @@
+/**
+ * Editor core: the single source of truth while a composition is being edited.
+ *
+ * - The document is treated as immutable: every change produces a new document object that
+ *   shares untouched nodes and all asset payloads with the previous one (cheap, React-friendly).
+ * - Every change is a command with exact before/after values per property path, so undo/redo
+ *   are precise and never re-run logic.
+ * - Rapid edits with the same `coalesce` key (slider drags, scrubbing) merge into one undo step.
+ * - Every edited path is recorded on the node (`meta.edited`) so a future Photoshop re-import
+ *   can keep the user's changes (three-way merge, PLAN.md §11).
+ */
+import { absolutePosition, type CompositionDocument, type Node } from '@psdc/model';
+
+/** Dot path into a node, e.g. "x", "opacity", "text.content", "text.runs.0.fontSize". */
+export type PropPath = string;
+
+export interface Change {
+  nodeId: string;
+  path: PropPath;
+  before: unknown;
+  after: unknown;
+}
+
+export interface Command {
+  label: string;
+  changes: Change[];
+  coalesce?: string;
+  time: number;
+}
+
+export interface UpdateOptions {
+  /** human-readable label for history UI, e.g. "Move layer" */
+  label?: string;
+  /** consecutive updates with the same key within `coalesceMs` merge into one undo step */
+  coalesce?: string;
+}
+
+export interface EditorState {
+  doc: CompositionDocument;
+  canUndo: boolean;
+  canRedo: boolean;
+  undoLabel?: string;
+  redoLabel?: string;
+  /** increments on every change; handy as a React key or cache key */
+  version: number;
+}
+
+type Listener = (state: EditorState) => void;
+
+/** Paths whose change on a text node must also move its baseline (the emitter positions text by baseline). */
+const POSITION_PATHS = new Set(['x', 'y']);
+
+export class Editor {
+  private doc: CompositionDocument;
+  private undoStack: Command[] = [];
+  private redoStack: Command[] = [];
+  private listeners = new Set<Listener>();
+  private version = 0;
+  private state: EditorState;
+  readonly coalesceMs: number;
+
+  constructor(doc: CompositionDocument, opts: { coalesceMs?: number } = {}) {
+    this.doc = doc;
+    this.coalesceMs = opts.coalesceMs ?? 800;
+    this.state = this.snapshot();
+  }
+
+  getState = (): EditorState => this.state;
+
+  subscribe = (listener: Listener): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  get document(): CompositionDocument {
+    return this.doc;
+  }
+
+  /** Sets one or more properties on a node. Values equal to the current ones are ignored. */
+  update(nodeId: string, patch: Record<PropPath, unknown>, opts: UpdateOptions = {}): void {
+    const node = this.doc.nodes[nodeId];
+    if (!node) throw new Error(`Node not found: ${nodeId}`);
+    const changes: Change[] = [];
+    for (const [path, after] of Object.entries(patch)) {
+      const before = getPath(node, path);
+      if (Object.is(before, after)) continue;
+      changes.push({ nodeId, path, before, after });
+      // Text is positioned by its baseline; keep it in sync when the box moves.
+      if (node.type === 'text' && POSITION_PATHS.has(path) && node.text.baseline && typeof after === 'number' && typeof before === 'number') {
+        const axis = path as 'x' | 'y';
+        const b = node.text.baseline;
+        changes.push({ nodeId, path: `text.baseline.${axis}`, before: b[axis], after: b[axis] + (after - before) });
+      }
+    }
+    if (!changes.length) return;
+    this.commit({ label: opts.label ?? describe(changes), changes, coalesce: opts.coalesce, time: Date.now() });
+  }
+
+  /** Moves a node by a delta in its parent's coordinate space. */
+  moveBy(nodeId: string, dx: number, dy: number, opts: UpdateOptions = {}): void {
+    const node = this.doc.nodes[nodeId];
+    if (!node) return;
+    this.update(nodeId, { x: round(node.x + dx), y: round(node.y + dy) }, { label: 'Move layer', ...opts });
+  }
+
+  undo(): void {
+    const cmd = this.undoStack.pop();
+    if (!cmd) return;
+    this.doc = applyChanges(this.doc, cmd.changes, 'before');
+    this.redoStack.push(cmd);
+    this.emit();
+  }
+
+  redo(): void {
+    const cmd = this.redoStack.pop();
+    if (!cmd) return;
+    this.doc = applyChanges(this.doc, cmd.changes, 'after');
+    this.undoStack.push(cmd);
+    this.emit();
+  }
+
+  /** Ends any open coalescing group, so the next edit starts a new undo step. */
+  seal(): void {
+    const last = this.undoStack[this.undoStack.length - 1];
+    if (last) last.coalesce = undefined;
+  }
+
+  /** Absolute (document-space) position of a node — convenience for canvas tools. */
+  absolute(nodeId: string): { x: number; y: number } {
+    return absolutePosition(this.doc, nodeId);
+  }
+
+  // ---------------------------------------------------------------------------
+
+  private commit(cmd: Command): void {
+    const last = this.undoStack[this.undoStack.length - 1];
+    const merge = last && cmd.coalesce && last.coalesce === cmd.coalesce && cmd.time - last.time <= this.coalesceMs;
+    this.doc = applyChanges(this.doc, cmd.changes, 'after');
+    if (merge) {
+      // Keep the oldest "before" per path, take the newest "after".
+      for (const c of cmd.changes) {
+        const existing = last.changes.find((e) => e.nodeId === c.nodeId && e.path === c.path);
+        if (existing) existing.after = c.after;
+        else last.changes.push(c);
+      }
+      last.time = cmd.time;
+    } else {
+      this.undoStack.push(cmd);
+    }
+    this.redoStack = [];
+    this.emit();
+  }
+
+  private snapshot(): EditorState {
+    const undo = this.undoStack[this.undoStack.length - 1];
+    const redo = this.redoStack[this.redoStack.length - 1];
+    return {
+      doc: this.doc,
+      canUndo: !!undo,
+      canRedo: !!redo,
+      ...(undo ? { undoLabel: undo.label } : {}),
+      ...(redo ? { redoLabel: redo.label } : {}),
+      version: this.version,
+    };
+  }
+
+  private emit(): void {
+    this.version++;
+    this.state = this.snapshot();
+    for (const l of this.listeners) l(this.state);
+  }
+}
+
+export function createEditor(doc: CompositionDocument, opts?: { coalesceMs?: number }): Editor {
+  return new Editor(doc, opts);
+}
+
+// ---------------------------------------------------------------------------
+// Immutable path updates
+// ---------------------------------------------------------------------------
+
+export function getPath(obj: unknown, path: PropPath): unknown {
+  let cur: unknown = obj;
+  for (const key of path.split('.')) {
+    if (cur === null || typeof cur !== 'object') return undefined;
+    cur = (cur as Record<string, unknown>)[key];
+  }
+  return cur;
+}
+
+/** Returns a copy of `obj` with `path` set to `value`, copying only the objects along the path. */
+export function setPath<T>(obj: T, path: PropPath, value: unknown): T {
+  const [key, ...rest] = path.split('.');
+  const container = (Array.isArray(obj) ? [...obj] : { ...(obj as object) }) as Record<string, unknown>;
+  if (!rest.length) {
+    if (value === undefined) delete container[key!];
+    else container[key!] = value;
+  } else {
+    const child = container[key!];
+    container[key!] = setPath(child ?? (/^\d+$/.test(rest[0]!) ? [] : {}), rest.join('.'), value);
+  }
+  return container as T;
+}
+
+function applyChanges(doc: CompositionDocument, changes: Change[], side: 'before' | 'after'): CompositionDocument {
+  const nodes = { ...doc.nodes };
+  const ordered = side === 'before' ? [...changes].reverse() : changes;
+  for (const c of ordered) {
+    let node = nodes[c.nodeId];
+    if (!node) continue;
+    node = setPath(node, c.path, side === 'before' ? c.before : c.after) as Node;
+    // Record every path the user has touched (kept after undo: re-import treats it as user-owned).
+    const edited = new Set<string>((node.meta?.edited as string[] | undefined) ?? []);
+    edited.add(c.path);
+    node = { ...node, meta: { ...node.meta, edited: [...edited] } } as Node;
+    nodes[c.nodeId] = node;
+  }
+  return { ...doc, nodes };
+}
+
+const LABELS: Record<string, string> = {
+  x: 'Move layer',
+  y: 'Move layer',
+  width: 'Resize layer',
+  height: 'Resize layer',
+  rotation: 'Rotate layer',
+  opacity: 'Change opacity',
+  fillOpacity: 'Change fill opacity',
+  visible: 'Toggle visibility',
+  blendMode: 'Change blend mode',
+  name: 'Rename layer',
+  'text.content': 'Edit text',
+};
+
+function describe(changes: Change[]): string {
+  const first = changes[0]!.path;
+  if (LABELS[first]) return LABELS[first]!;
+  if (first.startsWith('text.runs')) return 'Change text style';
+  return 'Edit layer';
+}
+
+const round = (v: number) => Math.round(v * 100) / 100;
