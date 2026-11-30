@@ -62,6 +62,17 @@ Tracks what is implemented against [PLAN.md](../PLAN.md) and the measured fideli
   back. Layers can carry a semantic element and safe attributes.
 - `npm run lab:fast`: production build of the lab (the tool is personal and localhost-only, so speed comes first).
 
+**Phase 5 – Photoshop synchronization** ⏳ (started, see [PHOTOSHOP-SYNC.md](PHOTOSHOP-SYNC.md))
+- `@psdc/sync`: re-import a newer save of the PSD as a three-way merge (last import · your document · new
+  import). Layers matched by Photoshop layer id, then path, then unique name. Properties merge recursively:
+  Photoshop-only changes apply, your edits are kept, real overlaps are conflicts (yours by default). Photoshop
+  owns the tree; your additions, moves and deletions are kept; layers deleted in Photoshop that you edited are
+  kept as orphans. Unchanged images keep their asset ids (content hash), so only changed pixels re-export.
+- The baseline lives on the document (`baseline`, not serialized), so undoing an update restores it.
+- `editor.replaceDocument`: whole-document replacement as one exact undo step (node and document-level changes).
+- Lab: Update from PSD (or drop a same-name file), conflict review dialog, summary toast with Undo.
+- Fixtures: `sync/poster.psd` and `sync/revised/poster.psd` (same name, a full round of Photoshop changes).
+
 **Phase 6 – Creative coding** ⏳ (started early, see [CREATIVE-CODING.md](CREATIVE-CODING.md))
 - `@psdc/code-runtime`: p5.js, three.js, GLSL and canvas sketches in sandboxed cross-site iframes (one process
   per code layer), frame meter, watchdog with fresh-site restart, loop guard, pause, dpr cap, WebGL cleanup,

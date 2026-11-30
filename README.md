@@ -222,6 +222,7 @@ packages/
 ├── css-sync/       @psdc/css-sync    edited CSS → model edits + preserved custom CSS
 ├── html-sync/      @psdc/html-sync   edited HTML → text, tags, attributes, order, grouping, deletions
 ├── color/          @psdc/color       every CSS color notation, OKLCH picker math, gamut mapping
+├── sync/           @psdc/sync        Photoshop re-import: layer matching, three-way merge, conflicts, incremental assets
 ├── code-runtime/   @psdc/code-runtime isolated p5 / three.js / GLSL sketch runtime, loop guard, watchdog
 └── fidelity/       @psdc/fidelity    headless Chrome render + pixel diff against the PSD composite
 tools/
@@ -232,7 +233,8 @@ docs/
 ├── PROGRESS.md     implemented phases, fidelity baseline, known gaps
 ├── TESTING.md      test levels, stress scenarios and measured results
 ├── DESIGN.md       design system for every UI in the project
-└── CREATIVE-CODING.md  code layers: architecture, performance, research
+├── CREATIVE-CODING.md  code layers: architecture, performance, research
+└── PHOTOSHOP-SYNC.md   updating from a newer PSD: matching, three-way merge, conflicts
 PLAN.md             research report and full architecture plan
 ```
 
@@ -242,7 +244,7 @@ The packages are TypeScript source consumed directly (no build step); Node runs 
 ## Testing
 
 ```sh
-npm test                    # 173 unit, complexity, fuzz and real-browser tests
+npm test                    # 190 unit, complexity, fuzz and real-browser tests
 npm run stress              # full-size stress scenarios
 npm run stress -- --heavy   # includes a 6000×6000 canvas (≈2 GB RAM)
 npm run fidelity -- fixtures/corpus
@@ -277,7 +279,7 @@ architecture — is in [PLAN.md](PLAN.md).
 | 2 | Core HTML/CSS conversion and export | ✅ first pass |
 | 3 | Visual fidelity: adjustment layers ✅, real font metrics, effect calibration, raster backends | ⏳ in progress |
 | 4 | Visual editor: canvas, layer panel, inspector, CSS editor in sync | ⏳ in progress: Figma-style canvas and inspector, OKLCH color picker, CSS and HTML source sync, layer operations, multi-select, resizable workspace |
-| 5 | Photoshop synchronization (UXP plugin, incremental re-import, preserving edits) | planned |
+| 5 | Photoshop synchronization (UXP plugin, incremental re-import, preserving edits) | ⏳ started: re-import with three-way merge, conflict review, incremental assets ([details](docs/PHOTOSHOP-SYNC.md)) |
 | 6 | Creative coding layers: Three.js, p5.js, Canvas, GLSL | ⏳ started: isolated runtime, code editor, live stats ([details](docs/CREATIVE-CODING.md)) |
 | 7 | Export polish: single-file mode, WebP/AVIF, font embedding | planned |
 

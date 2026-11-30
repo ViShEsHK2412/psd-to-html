@@ -285,18 +285,36 @@ Empty state: "Add a code layer" with one button per template. Details: [CREATIVE
 ### Layout of a workspace
 
 ```
-┌ topbar: brand · Open PSD · Sample files · status (role=status) ··· Undo Redo · Open in new tab · [Download ZIP] ┐
+┌ topbar: brand · Open PSD · Sample files · status ··· Undo Redo · Update from PSD · Open in new tab · [Download ZIP] ┐
 ├ Layers ⋮ (20%)        ┃ canvas toolbar: view modes (1–5) ··· zoom ⋮ ┃ Inspector ⋮ (28%)                       ┤
 │ actions: code·group…  ┃ canvas frame (dot grid, artboard)           ┃ tabs: Report Layer Code CSS HTML JSON    │
 └───────────────────────┸─────────────────────────────────────────────┸──────────────────────────────────────────┘
                         ┃ = 8px gutter (drag, keyboard, double-click resets)   ⋮ = pane controls
 ```
 
-Panes are resizable like LeetCode's layout: live resize, minimums (layers 200px, canvas 320px,
-inspector 260px), side panes collapse to a 40px rail when dragged past their minimum, double-click a
+Panes are resizable like LeetCode's layout: live resize, minimums (layers 240px, canvas 320px,
+inspector 400px, so the six inspector tabs always fit), side panes collapse to a 40px rail when dragged past their minimum, double-click a
 pane header (or its maximize button) to maximize it and again (or Escape) to restore. The layout is
 remembered per browser. Below 860px everything stacks in one column, resizing is off and the page
 scrolls (no horizontal scroll at 320px).
+
+Overflow rules: the page never scrolls sideways at any width (the app grid column is `minmax(0, 1fr)`, so
+long code lines or tabs can't widen it); each panel scrolls only its own body (the pane wrapper never
+scrolls); a narrow panel header puts its action toolbar on a second row (container query, 340px); the
+view-mode and inspector tabs scroll sideways inside a narrow pane instead of overflowing it; empty and
+loading states are centered in the canvas. The selection overlay brings the preview up to date (markup and
+zoom) before measuring, and snaps its edges to device pixels, so it stays on the layer's edges through
+resizes, zoom changes and edits at any display scaling.
+
+### Update from Photoshop (Phase 5)
+
+| Element | Spec |
+|---|---|
+| Trigger | **Update from PSD** in the top bar (with tooltip), or drop a file with the open file's name. |
+| No conflicts | Applies at once; toast: "Updated from {file}. {summary}." with Undo. Nothing changed: "{file} has no changes since the last import." |
+| Conflict dialog | Base UI Dialog, 600px, `--bg-elevated`, scales from 0.96 in 200ms (reduced motion: fade). Title "Update from {file}", a one-line explanation, the summary. |
+| Conflict row | Layer name (600) · property path in words ("Text › runs › #1 › font size") · Yours / Photoshop values side by side (color values get a swatch; the chosen side has a `--selection` border) · radio segmented control: Keep mine / Use Photoshop (Keep deleted / Restore for layers you deleted). |
+| Footer | Keep all mine · Use all Photoshop (ghost) ··· Cancel · **Apply update** (primary). Apply is one undo step. |
 
 ## 4. Interaction & motion rules
 

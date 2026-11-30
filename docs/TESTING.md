@@ -41,6 +41,14 @@ unbalanced markup blocks applying with a line number; hostile input never throws
 (deletes, text edits, moves, attributes) keeps the document valid and emittable. This suite found an emitter bug:
 style attributes of text runs with multi-word font families were not escaped.
 
+Photoshop re-import (`packages/sync/test`): layer matching by id and by path; an unchanged PSD changes nothing
+(same node objects, every image reused); Photoshop-only changes apply with stable node ids; CSS edits (mapped
+properties and custom declarations) survive a Photoshop change; a font size survives a text change; conflicts and
+resolutions; added, removed and orphaned layers; your duplicates, code layers, moves and deletions; only changed
+pixels produce new assets; font resolution kept; one undo step that also restores the baseline; idempotence; and
+a 120-round fuzz of random Photoshop changes against random user edits (every user edit survives or is a conflict,
+the document always validates and emits).
+
 Colors (`packages/color/test`): every notation parses to the same color, every format round-trips, CSS Color 4
 gamut mapping keeps lightness and hue, rgb() channels clamp, the model bridge keeps exact CSS values, and 2,000
 random OKLCH colors format in all nine notations without NaN. Number-field math and Figma-style selection rules
