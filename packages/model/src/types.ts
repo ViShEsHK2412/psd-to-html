@@ -439,4 +439,10 @@ export interface CompositionDocument {
   sources: Record<string, PsdSource>;
   /** problems found during import, e.g. unsupported color mode */
   warnings: string[];
+  /**
+   * The document as last imported from Photoshop, before any edits: the common ancestor for the
+   * three-way merge of a re-import (@psdc/sync). A document-level field, so undoing a re-import
+   * restores the previous baseline too. Not serialized into composition.json.
+   */
+  baseline?: CompositionDocument;
 }

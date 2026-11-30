@@ -42,6 +42,12 @@ export interface EditorState {
 
 type Listener = (state: EditorState) => void;
 
+/**
+ * Pseudo node id for document-level changes (assets, sources, size, warnings): `path` is the
+ * document key. Lets a whole-document replacement (Photoshop re-import) be one exact undo step.
+ */
+export const DOCUMENT_CHANGE = '#document';
+
 /** Paths whose change on a text node must also move its baseline (the emitter positions text by baseline). */
 const POSITION_PATHS = new Set(['x', 'y']);
 
@@ -173,6 +179,26 @@ export class Editor {
   }
 
   /** Ungroups a group (Shift+Ctrl+G); returns the released layers' ids. */
+  /**
+   * Replaces the document with `next` as one undo step (e.g. a merged Photoshop re-import).
+   * Only nodes whose object changed are recorded, so keep unchanged nodes identical (===).
+   */
+  replaceDocument(next: CompositionDocument, label = 'Replace document'): void {
+    const prev = this.doc;
+    const changes: Change[] = [];
+    for (const id of new Set([...Object.keys(prev.nodes), ...Object.keys(next.nodes)])) {
+      const before = prev.nodes[id];
+      const after = next.nodes[id];
+      if (before !== after) changes.push({ nodeId: id, path: '', before, after });
+    }
+    const p = prev as unknown as Record<string, unknown>;
+    const n = next as unknown as Record<string, unknown>;
+    for (const key of new Set([...Object.keys(p), ...Object.keys(n)])) {
+      if (key !== 'nodes' && p[key] !== n[key]) changes.push({ nodeId: DOCUMENT_CHANGE, path: key, before: p[key], after: n[key] });
+    }
+    if (changes.length) this.commit({ label, changes, time: Date.now() });
+  }
+
   ungroup(groupId: string): string[] {
     return this.structural('Ungroup layers', (d) => ops.ungroup(d, groupId));
   }
@@ -282,7 +308,14 @@ export function createEditor(doc: CompositionDocument, opts?: { coalesceMs?: num
 function applyChanges(doc: CompositionDocument, changes: Change[], side: 'before' | 'after'): CompositionDocument {
   const nodes = { ...doc.nodes };
   const ordered = side === 'before' ? [...changes].reverse() : changes;
+  let fields: Record<string, unknown> | undefined;
   for (const c of ordered) {
+    if (c.nodeId === DOCUMENT_CHANGE) {
+      const v = side === 'before' ? c.before : c.after;
+      fields ??= {};
+      fields[c.path] = v;
+      continue;
+    }
     if (c.path === '') {
       // Whole-node add/remove (structural operations).
       const v = side === 'before' ? c.before : c.after;
@@ -298,6 +331,14 @@ function applyChanges(doc: CompositionDocument, changes: Change[], side: 'before
     edited.add(c.path);
     node = { ...node, meta: { ...node.meta, edited: [...edited] } } as Node;
     nodes[c.nodeId] = node;
+  }
+  if (fields) {
+    const out = { ...doc, nodes } as unknown as Record<string, unknown>;
+    for (const [k, v] of Object.entries(fields)) {
+      if (v === undefined) delete out[k];
+      else out[k] = v;
+    }
+    return out as unknown as CompositionDocument;
   }
   return { ...doc, nodes };
 }

@@ -139,7 +139,7 @@ export function validateDocument(doc: CompositionDocument): string[] {
 export function serializeDocument(doc: CompositionDocument): string {
   return JSON.stringify(
     doc,
-    (key, value) => (key === 'data' || key === 'rgba' ? undefined : value),
+    (key, value) => (key === 'data' || key === 'rgba' || key === 'baseline' ? undefined : value),
     2,
   );
 }
