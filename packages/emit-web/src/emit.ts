@@ -543,7 +543,7 @@ class Emitter {
       ['font-size', px(run.fontSize)],
       ['line-height', px(run.lineHeight ?? lineHeight)],
     ];
-    if (run.fontWeight !== 400) d.push(['font-weight', String(run.fontWeight)]);
+    d.push(['font-weight', String(run.fontWeight)]);
     if (run.fontStyle === 'italic') d.push(['font-style', 'italic']);
     if (run.letterSpacing) d.push(['letter-spacing', `${round(run.letterSpacing, 4)}em`]);
     d.push(['color', cssColor(run.color, fillOpacity)]);

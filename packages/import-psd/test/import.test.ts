@@ -93,6 +93,20 @@ describe('importPsd (poster fixture)', () => {
   });
 });
 
+describe('text edge cases', () => {
+  it('does not treat the empty Photoshop text-path record as text on a path', () => {
+    const psd = buildPoster();
+    const title = psd.children!.find((c) => c.name === 'Type')!.children!.find((c) => c.name === 'Title')!;
+    title.text!.textPath = { data: { textRange: [-1, -1], frameMatrix: [], pathData: {} } };
+    title.text!.paragraphStyle = { justification: 'center' };
+    title.text!.paragraphStyleRuns = [{ length: 11, style: { spaceAfter: 0 } }];
+    const d = importPsd(writeFixture(psd));
+    const t = Object.values(d.nodes).find((n) => n.name === 'Title') as TextNode;
+    expect(t.text.warped).toBeUndefined();
+    expect(t.text.paragraph.align).toBe('center');
+  });
+});
+
 describe('conversion helpers', () => {
   it('converts Photoshop angles to CSS', () => {
     expect(psAngleToCss(90)).toBe(0); // PS up → CSS to top

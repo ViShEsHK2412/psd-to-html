@@ -99,8 +99,8 @@ export function convertText(text: LayerTextData, geom: TextGeometry): TextConten
   const last = runs[runs.length - 1]!;
   if (last.end < content.length) last.end = content.length;
 
-  const paragraph = convertParagraph(text.paragraphStyleRuns?.[0]?.style ?? text.paragraphStyle, scale);
-  const warped = !!(text.warp && text.warp.style && text.warp.style !== 'none') || !!text.textPath;
+  const paragraph = convertParagraph({ ...text.paragraphStyle, ...text.paragraphStyleRuns?.[0]?.style }, scale);
+  const warped = !!(text.warp?.style && text.warp.style !== 'none') || isOnPath(text);
 
   return {
     content,
@@ -111,6 +111,15 @@ export function convertText(text: LayerTextData, geom: TextGeometry): TextConten
     baseline: { x: geom.originX, y: geom.originY },
     ...(warped ? { warped } : {}),
   };
+}
+
+/** Photoshop writes an empty text-path record (textRange [-1, -1]) for ordinary text. */
+function isOnPath(text: LayerTextData): boolean {
+  const tp = text.textPath;
+  if (!tp) return false;
+  if (tp.bezierCurve?.controlPoints?.length) return true;
+  const range = tp.data?.textRange;
+  return !!range && range[0] !== undefined && range[0] >= 0;
 }
 
 function mergeAdjacentRuns(runs: TextRun[]): TextRun[] {
