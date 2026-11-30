@@ -21,6 +21,11 @@ export interface Color {
   g: number;
   b: number;
   a: number;
+  /**
+   * Exact CSS value when the color was authored outside plain sRGB hex/rgb (e.g. "oklch(0.7 0.2 30)",
+   * "color(display-p3 1 0 0)"). r/g/b/a then hold its sRGB gamut-mapped fallback.
+   */
+  css?: string;
 }
 
 export type BlendMode =

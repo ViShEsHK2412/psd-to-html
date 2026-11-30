@@ -42,8 +42,14 @@ describe('value parsers', () => {
     expect(parseColor('#ff000080')).toEqual({ r: 255, g: 0, b: 0, a: 0.502 });
     expect(parseColor('rgb(0 0 0 / 0.45)')).toEqual({ r: 0, g: 0, b: 0, a: 0.45 });
     expect(parseColor('rgba(10, 20, 30, 50%)')).toEqual({ r: 10, g: 20, b: 30, a: 0.5 });
-    expect(parseColor('rgb(300 0 0)')).toBeUndefined();
-    expect(parseColor('hsl(0 100% 50%)')).toBeUndefined();
+    // CSS Color 4: out-of-range channels clamp; every notation is accepted.
+    expect(parseColor('rgb(300 0 0)')).toMatchObject({ r: 255, g: 0, b: 0 });
+    expect(parseColor('hsl(0 100% 50%)')).toEqual({ r: 255, g: 0, b: 0, a: 1, css: 'hsl(0 100% 50%)' });
+    expect(parseColor('oklch(0.7 0.15 30)')?.css).toBe('oklch(0.7 0.15 30)');
+    expect(parseColor('color(display-p3 0 1 0)')?.css).toMatch(/display-p3/);
+    expect(parseColor('currentColor')).toBeUndefined();
+    expect(parseColor('var(--x)')).toBeUndefined();
+    expect(parseColor('nonsense')).toBeUndefined();
   });
 });
 

@@ -12,6 +12,7 @@
  *   nothing the user typed is lost. A generated declaration the user deleted becomes "unset".
  * - Syntax errors, unknown selectors and unsupported constructs are reported, never thrown.
  */
+import { formatOf, parseCss, toModel } from '@psdc/color';
 import * as csstree from 'css-tree';
 import type { BlendMode, Color, CompositionDocument, Node } from '@psdc/model';
 
@@ -121,26 +122,17 @@ export function parseNumber(v: string): number | undefined {
   return p ? Number(p[1]) / 100 : undefined;
 }
 
+/**
+ * Any CSS color (named, hex, rgb, hsl, hwb, lab, lch, oklab, oklch, color()). Values that aren't
+ * plain sRGB hex/rgb keep their exact CSS in Color.css (see @psdc/color).
+ */
 export function parseColor(v: string): Color | undefined {
-  const t = v.trim().toLowerCase();
-  let m = /^#([0-9a-f]{3,8})$/.exec(t);
-  if (m) {
-    let h = m[1]!;
-    if (h.length === 3 || h.length === 4) h = [...h].map((c) => c + c).join('');
-    if (h.length !== 6 && h.length !== 8) return undefined;
-    const n = (i: number) => parseInt(h.slice(i, i + 2), 16);
-    return { r: n(0), g: n(2), b: n(4), a: h.length === 8 ? Math.round((n(6) / 255) * 1000) / 1000 : 1 };
-  }
-  m = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)\s*(?:[/,]\s*([\d.]+%?))?\s*\)$/.exec(t);
-  if (m) {
-    const a = m[4] === undefined ? 1 : m[4].endsWith('%') ? Number(m[4].slice(0, -1)) / 100 : Number(m[4]);
-    const c = { r: Number(m[1]), g: Number(m[2]), b: Number(m[3]), a };
-    return [c.r, c.g, c.b].every((x) => x >= 0 && x <= 255) && a >= 0 && a <= 1 ? c : undefined;
-  }
-  if (t === 'transparent') return { r: 0, g: 0, b: 0, a: 0 };
-  if (t === 'white') return { r: 255, g: 255, b: 255, a: 1 };
-  if (t === 'black') return { r: 0, g: 0, b: 0, a: 1 };
-  return undefined;
+  if (/^\s*(currentcolor|inherit|initial|unset|revert|var\()/i.test(v)) return undefined;
+  const c = parseCss(v);
+  if (!c) return undefined;
+  const out = toModel(c, formatOf(v));
+  out.a = Math.round(out.a * 1000) / 1000;
+  return out;
 }
 
 const BLEND = new Set([

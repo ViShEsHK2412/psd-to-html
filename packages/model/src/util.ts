@@ -6,8 +6,10 @@ export function rgba(r: number, g: number, b: number, a = 1): Color {
   return { r, g, b, a };
 }
 
-/** Formats a color as the shortest exact CSS form (#rrggbb or rgb(r g b / a)). */
+/** Formats a color as the shortest exact CSS form (#rrggbb or rgb(r g b / a)), or its exact CSS value. */
 export function colorToCss(c: Color, alphaMultiplier = 1): string {
+  // An exact CSS value (OKLCH, Display P3, Lab…) wins; alpha multipliers use relative color syntax.
+  if (c.css) return alphaMultiplier === 1 ? c.css : `oklch(from ${c.css} l c h / calc(alpha * ${round(clamp(alphaMultiplier, 0, 1), 3)}))`;
   const r = Math.round(clamp(c.r, 0, 255));
   const g = Math.round(clamp(c.g, 0, 255));
   const b = Math.round(clamp(c.b, 0, 255));
