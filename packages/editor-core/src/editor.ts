@@ -10,16 +10,11 @@
  *   can keep the user's changes (three-way merge, PLAN.md §11).
  */
 import { absolutePosition, type CompositionDocument, type Node } from '@psdc/model';
+import { getPath, setPath, type PropPath } from './paths.ts';
+import * as ops from './structure.ts';
+import type { Change, ReorderDirection } from './structure.ts';
 
-/** Dot path into a node, e.g. "x", "opacity", "text.content", "text.runs.0.fontSize". */
-export type PropPath = string;
-
-export interface Change {
-  nodeId: string;
-  path: PropPath;
-  before: unknown;
-  after: unknown;
-}
+export { getPath, setPath, type PropPath, type Change };
 
 export interface Command {
   label: string;
@@ -139,6 +134,47 @@ export class Editor {
   }
 
   // ---------------------------------------------------------------------------
+  // Structural operations (each is one undo step; see structure.ts for the invariants)
+
+  /** Moves layers into `parentId` at `index` (children order, 0 = bottom). Keeps their canvas position. */
+  moveNodes(ids: readonly string[], parentId: string, index: number): string[] {
+    return this.structural('Move layer', (d) => ops.moveNodes(d, ids, parentId, index));
+  }
+
+  /** Photoshop's Arrange: one step up/down, or to the top/bottom of the layer's group. */
+  reorder(ids: readonly string[], dir: ReorderDirection): string[] {
+    const labels = { forward: 'Bring forward', backward: 'Send backward', front: 'Bring to front', back: 'Send to back' };
+    return this.structural(labels[dir], (d) => ops.reorder(d, ids, dir));
+  }
+
+  /** Duplicates layers directly above the originals; returns the copies' ids. */
+  duplicate(ids: readonly string[]): string[] {
+    return this.structural(ids.length > 1 ? 'Duplicate layers' : 'Duplicate layer', (d) => ops.duplicate(d, ids));
+  }
+
+  /** Deletes layers and their contents; returns the deleted ids. */
+  remove(ids: readonly string[]): string[] {
+    return this.structural(ids.length > 1 ? 'Delete layers' : 'Delete layer', (d) => ops.remove(d, ids));
+  }
+
+  /** Groups layers (Ctrl+G); returns the new group's id. */
+  group(ids: readonly string[], name?: string): string | undefined {
+    return this.structural('Group layers', (d) => ops.group(d, ids, name));
+  }
+
+  /** Ungroups a group (Shift+Ctrl+G); returns the released layers' ids. */
+  ungroup(groupId: string): string[] {
+    return this.structural('Ungroup layers', (d) => ops.ungroup(d, groupId));
+  }
+
+  private structural<T>(label: string, fn: (d: ops.Draft) => T): T {
+    const draft = new ops.Draft(this.doc);
+    const result = fn(draft);
+    if (draft.changes.length) this.commit({ label, changes: draft.changes, time: Date.now() });
+    return result;
+  }
+
+  // ---------------------------------------------------------------------------
 
   /**
    * Groups every update made inside `fn` into one undo step (e.g. a CSS edit touching many layers).
@@ -220,37 +256,17 @@ export function createEditor(doc: CompositionDocument, opts?: { coalesceMs?: num
   return new Editor(doc, opts);
 }
 
-// ---------------------------------------------------------------------------
-// Immutable path updates
-// ---------------------------------------------------------------------------
-
-export function getPath(obj: unknown, path: PropPath): unknown {
-  let cur: unknown = obj;
-  for (const key of path.split('.')) {
-    if (cur === null || typeof cur !== 'object') return undefined;
-    cur = (cur as Record<string, unknown>)[key];
-  }
-  return cur;
-}
-
-/** Returns a copy of `obj` with `path` set to `value`, copying only the objects along the path. */
-export function setPath<T>(obj: T, path: PropPath, value: unknown): T {
-  const [key, ...rest] = path.split('.');
-  const container = (Array.isArray(obj) ? [...obj] : { ...(obj as object) }) as Record<string, unknown>;
-  if (!rest.length) {
-    if (value === undefined) delete container[key!];
-    else container[key!] = value;
-  } else {
-    const child = container[key!];
-    container[key!] = setPath(child ?? (/^\d+$/.test(rest[0]!) ? [] : {}), rest.join('.'), value);
-  }
-  return container as T;
-}
-
 function applyChanges(doc: CompositionDocument, changes: Change[], side: 'before' | 'after'): CompositionDocument {
   const nodes = { ...doc.nodes };
   const ordered = side === 'before' ? [...changes].reverse() : changes;
   for (const c of ordered) {
+    if (c.path === '') {
+      // Whole-node add/remove (structural operations).
+      const v = side === 'before' ? c.before : c.after;
+      if (v === undefined) delete nodes[c.nodeId];
+      else nodes[c.nodeId] = v as Node;
+      continue;
+    }
     let node = nodes[c.nodeId];
     if (!node) continue;
     node = setPath(node, c.path, side === 'before' ? c.before : c.after) as Node;
