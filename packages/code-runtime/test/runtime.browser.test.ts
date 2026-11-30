@@ -31,6 +31,7 @@ const HOST_HTML = `<!doctype html><meta charset="utf-8"><body style="margin:0">
 <div id="box" style="width:320px;height:240px"></div>
 <script type="module">
   import { PreviewHost } from '/src/host.ts';
+  window.PreviewHost = PreviewHost;
   const log = (window.__log = { status: [], stats: [], errors: [], console: [] });
   window.makeHost = (port, watchdogMs) => {
     const libOrigin = 'http://127.0.0.1:' + port;
@@ -205,6 +206,69 @@ requestAnimationFrame(function f(){ requestAnimationFrame(f); });` });
     expect((await log()).status.at(-1)).toBe('paused');
     await page.evaluate(() => (window as unknown as { host: { resume(): void } }).host.resume());
     expect(await until(async () => (await log()).stats.at(-1)!.frames > b + 10)).toBe(true);
+  }, 30_000);
+
+  it('never double-counts frames when pause and resume race the first frame', async () => {
+    if (!needsBrowser()) return;
+    await resetLog();
+    await run({ runtime: 'canvas', code: TEMPLATES.canvas.code, props: TEMPLATES.canvas.props });
+    // Toggle rapidly while the sketch boots (as visibility changes do in the editor).
+    for (let i = 0; i < 6; i++) {
+      await page.evaluate(() => (window as unknown as { host: { pause(): void } }).host.pause());
+      await page.evaluate(() => (window as unknown as { host: { resume(): void } }).host.resume());
+    }
+    await wait(1600);
+    const refresh = await page.evaluate(() => new Promise<number>((r) => { let n = 0; const t0 = performance.now(); const f = () => { n++; if (performance.now() - t0 < 500) requestAnimationFrame(f); else r(n * 2); }; requestAnimationFrame(f); }));
+    const fps = (await log()).stats.at(-1)!.fps;
+    expect(fps).toBeGreaterThan(0);
+    expect(fps).toBeLessThanOrEqual(Math.max(refresh, 60) * 1.25);
+  }, 30_000);
+
+  for (const rt of ['three', 'glsl', 'p5', 'canvas'] as const) {
+    it(`reports a frame rate no higher than the display refresh (${rt})`, async () => {
+      if (!needsBrowser()) return;
+      await resetLog();
+      await run({ runtime: rt, code: TEMPLATES[rt].code, props: TEMPLATES[rt].props });
+      expect(await until(async () => (await log()).stats.filter((x) => x.frames > 0).length >= 3, 15000)).toBe(true);
+      const refresh = await page.evaluate(() => new Promise<number>((r) => { let n = 0; const t0 = performance.now(); const f = () => { n++; if (performance.now() - t0 < 1000) requestAnimationFrame(f); else r(n); }; requestAnimationFrame(f); }));
+      const fps = (await log()).stats.at(-1)!.fps;
+      expect(fps, `refresh ${refresh}`).toBeLessThanOrEqual(Math.max(refresh, 60) * 1.25);
+    }, 30_000);
+  }
+
+  it('runs each animation frame callback once per frame, even with several previews in one process', async () => {
+    if (!needsBrowser()) return;
+    // Four previews on the SAME site share a renderer process (the worst case).
+    const result = await page.evaluate(async (port) => {
+      const PreviewHost = (window as unknown as { PreviewHost: typeof import('../src/host.ts').PreviewHost }).PreviewHost;
+      const boxes: HTMLElement[] = [];
+      const fps: number[][] = [[], [], [], []];
+      const counts: string[] = [];
+      const hosts = [0, 1, 2, 3].map((i) => {
+        const box = document.createElement('div');
+        box.style.cssText = 'width:160px;height:120px';
+        document.body.append(box);
+        boxes.push(box);
+        return new PreviewHost({
+          container: box,
+          previewUrl: 'http://sketch-shared.localhost:' + port + '/preview.html',
+          libs: { three: '', threeAddons: '', p5: '' },
+          onStats: (s) => fps[i]!.push(s.fps),
+          onConsole: (entries) => entries.forEach((e) => counts.push(i + ':' + e.text)),
+        });
+      });
+      // Each sketch counts its own draw calls per distinct frame timestamp.
+      const code = 'let last = -1, dup = 0, n = 0; function f(t) { if (t === last) dup++; last = t; n++; if (n === 120) console.log("dup=" + dup); requestAnimationFrame(f); } requestAnimationFrame(f);';
+      hosts.forEach((h) => h.run({ runtime: 'canvas', code }));
+      await new Promise((r) => setTimeout(r, 4000));
+      const refresh = await new Promise<number>((r) => { let n = 0; const t0 = performance.now(); const f = () => { n++; if (performance.now() - t0 < 1000) requestAnimationFrame(f); else r(n); }; requestAnimationFrame(f); });
+      hosts.forEach((h) => h.destroy());
+      boxes.forEach((b) => b.remove());
+      return { fps: fps.map((a) => a.at(-1) ?? 0), counts, refresh };
+    }, port);
+    expect(result.counts.length, JSON.stringify(result)).toBe(4);
+    for (const c of result.counts) expect(c).toMatch(/dup=0$/);
+    for (const f of result.fps) expect(f, JSON.stringify(result)).toBeLessThanOrEqual(Math.max(result.refresh, 60) * 1.25);
   }, 30_000);
 
   it('updates props live without reloading', async () => {

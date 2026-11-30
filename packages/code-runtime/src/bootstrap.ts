@@ -24,30 +24,60 @@ export function runtimeBootstrap() {
     }
   };
 
-  // ---- pause / resume: hold rAF callbacks while paused ---------------------------------------
+  // ---- frame scheduler: one pump per real frame; held while paused ---------------------------
+  // Chromium can run a document's animation frames several times per vsync (with the same
+  // timestamp) when several previews share a renderer process. Sketches would then draw 2–4×
+  // per frame for nothing. All rAF callbacks go through one native callback that runs them at
+  // most once per distinct frame timestamp.
   var nativeRaf = window.requestAnimationFrame.bind(window);
-  var nativeCaf = window.cancelAnimationFrame.bind(window);
   var paused = false;
-  var held = [];
-  window.requestAnimationFrame = function (cb) {
-    if (paused) {
-      held.push(cb);
-      return -held.length;
+  var callbacks = new Map();
+  var nextId = 1;
+  var pumpPending = false;
+  var lastStamp = -1;
+  var schedulePump = function () {
+    if (pumpPending || paused || !callbacks.size) return;
+    pumpPending = true;
+    nativeRaf(pump);
+  };
+  var pump = function (t) {
+    pumpPending = false;
+    if (paused) return;
+    if (t === lastStamp) {
+      schedulePump();
+      return;
     }
-    return nativeRaf(cb);
+    lastStamp = t;
+    var list = callbacks;
+    callbacks = new Map();
+    list.forEach(function (cb) {
+      try {
+        cb(t);
+      } catch (err) {
+        // Report like an uncaught error without stopping the other callbacks this frame.
+        if (typeof reportError === 'function') reportError(err);
+        else
+          setTimeout(function () {
+            throw err;
+          });
+      }
+    });
+    schedulePump();
+  };
+  window.requestAnimationFrame = function (cb) {
+    var id = nextId++;
+    callbacks.set(id, cb);
+    schedulePump();
+    return id;
   };
   window.cancelAnimationFrame = function (id) {
-    if (id < 0) held[-id - 1] = null;
-    else nativeCaf(id);
+    callbacks.delete(id);
   };
   var resume = function () {
     if (!paused) return;
     paused = false;
-    var cbs = held;
-    held = [];
-    for (var i = 0; i < cbs.length; i++) if (cbs[i]) nativeRaf(cbs[i]);
     lastFrame = 0;
-    nativeRaf(meter);
+    schedulePump();
   };
 
   // ---- WebGL context tracking (released on dispose) ------------------------------------------
@@ -79,13 +109,21 @@ export function runtimeBootstrap() {
   var samples = [];
   var frames = 0;
   var lastFrame = 0;
+  // The meter is an ordinary callback of the frame scheduler above, so it counts exactly the
+  // frames the sketch gets. Exactly one meter registration may exist at a time.
+  var meterId = 0;
+  var scheduleMeter = function () {
+    if (meterId) return;
+    meterId = window.requestAnimationFrame(meter);
+  };
   var meter = function (t) {
+    meterId = 0;
     if (lastFrame) {
       samples.push(t - lastFrame);
       frames++;
     }
     lastFrame = t;
-    if (!paused) nativeRaf(meter);
+    scheduleMeter();
   };
   var report = function () {
     var s = samples;
@@ -273,7 +311,7 @@ export function runtimeBootstrap() {
       },
     };
     if (msg.paused) paused = true;
-    nativeRaf(meter);
+    scheduleMeter();
 
     var started = function () {
       send({ type: 'started', runtime: msg.runtime });
