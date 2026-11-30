@@ -1,0 +1,16 @@
+{
+  "name": "@psdc/sync",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": {
+    "@psdc/model": "*"
+  },
+  "devDependencies": {
+    "@psdc/import-psd": "*",
+    "@psdc/emit-web": "*",
+    "@psdc/editor-core": "*",
+    "@psdc/css-sync": "*"
+  }
+}

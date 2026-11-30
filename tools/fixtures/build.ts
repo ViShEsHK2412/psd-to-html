@@ -203,6 +203,55 @@ export function buildPoster(): Psd {
   };
 }
 
+/** Gives every layer a Photoshop layer id (lyid), as files saved by Photoshop have. */
+export function withLayerIds(psd: Psd): Psd {
+  let next = 1;
+  const visit = (layers: Layer[] | undefined) => {
+    for (const l of layers ?? []) {
+      l.id ??= next++;
+      visit(l.children);
+    }
+  };
+  visit(psd.children);
+  return psd;
+}
+
+/** The first layer with this name (depth-first). */
+export function findLayer(psd: Psd, name: string): Layer {
+  let hit: Layer | undefined;
+  const visit = (layers: Layer[] | undefined) => {
+    for (const l of layers ?? []) {
+      if (!hit && l.name === name) hit = l;
+      visit(l.children);
+    }
+  };
+  visit(psd.children);
+  if (!hit) throw new Error(`no layer named ${name}`);
+  return hit;
+}
+
+/**
+ * The poster after a round of changes in Photoshop (for "Update from Photoshop"): text, color,
+ * position and blend changes, new pixels, a new layer and a deleted one. Layer ids match
+ * `withLayerIds(buildPoster())`.
+ */
+export function buildPosterRevision(): Psd {
+  const psd = withLayerIds(buildPoster());
+  findLayer(psd, 'Title').text!.text = 'SUMMER\rFEST 26';
+  findLayer(psd, 'Tagline').text!.text = '4 days · 50 artists · one beach';
+  findLayer(psd, 'Button').vectorFill = { type: 'color', color: { r: 0, g: 140, b: 255 } };
+  const sun = findLayer(psd, 'Sun');
+  sun.left = 380;
+  sun.right = 480;
+  sun.blendMode = 'normal';
+  findLayer(psd, 'Grain').opacity = 0.35;
+  findLayer(psd, 'Hero Photo').imageData = fill(300, 300, (x, y) => [230 - x * 0.3, 120 + y * 0.3, 60, 255]);
+  const content = findLayer(psd, 'Content');
+  content.children!.push({ ...pixelLayer('Badge', 40, 40, fill(64, 64, (x, y) => (Math.hypot(x - 32, y - 32) < 30 ? [255, 230, 0, 255] : [0, 0, 0, 0]))), id: 900 });
+  psd.children = psd.children!.filter((l) => l.name !== 'Hidden Layer');
+  return psd;
+}
+
 export function writeFixture(psd: Psd): Uint8Array {
   ensureCanvas();
   return writePsdUint8Array(psd, { generateThumbnail: false, noBackground: true } as never);
