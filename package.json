@@ -13,7 +13,8 @@
     "convert": "node --experimental-strip-types --no-warnings tools/cli/convert.ts",
     "corpus": "node --experimental-strip-types --no-warnings tools/fixtures/fetch-corpus.ts",
     "batch": "node --experimental-strip-types --no-warnings tools/cli/batch.ts",
-    "inspect": "node --experimental-strip-types --no-warnings tools/cli/inspect.ts"
+    "inspect": "node --experimental-strip-types --no-warnings tools/cli/inspect.ts",
+    "fidelity": "node --experimental-strip-types --no-warnings tools/cli/fidelity.ts"
   },
   "devDependencies": {
     "@types/node": "26.6.11",
@@ -21,6 +22,7 @@
     "typescript": "7.0.2",
     "vitest": "5.1.2",
     "@psdc/import-psd": "workspace:*",
-    "@psdc/emit-web": "workspace:*"
+    "@psdc/emit-web": "workspace:*",
+    "@psdc/fidelity": "workspace:*"
   }
 }
