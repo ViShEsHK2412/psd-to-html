@@ -73,10 +73,12 @@ serve large assets.
 
 Rounds are ordered by value; each ends tested, documented, committed and pushed, like the phases so far.
 
-### Phase 8 — Studio foundation (next)
-- **8.1 Projects**: new project (blank canvas with size presets: 1080², 1920×1080, 4K, A4/A3 @300 dpi,
-  phone, custom; or a full-window "sketch" canvas), open, recent projects, autosave, snapshots;
-  stored as folders via the local server.
+### Phase 8 — Studio foundation (in progress)
+- **8.1 Projects** ✅: new project (blank canvas with size presets: social, screen, print at 300 ppi,
+  device, custom; white, black or transparent background; or a sketch project with one code layer
+  filling the canvas), open, recent projects, autosave, snapshots (restore is one undo step); stored
+  as plain folders (`~/Documents/PSDC Projects`, or `PSDC_PROJECTS_DIR`) through the local server.
+  An opened PSD stays unsaved until **Save as project** (Ctrl+S). See [PROJECTS.md](PROJECTS.md).
 - **8.2 Place anything**: place a PSD into the current document as a group (its own source, so
   "Update from PSD" works per placed PSD — the model already keys sources), place images, other
   projects; open a PSD as a new project (today's behavior).
@@ -141,14 +143,10 @@ What fits this tool (local, one machine, an RTX 4060 that hardware-encodes H.264
   1080p30/60, 4K60, vertical 1080×1920, ProRes 4444 alpha, GIF loop, PNG sequence) and your own.
 - **Audio** (Tone.js sketches): rendered offline (OfflineAudioContext) and muxed AAC/Opus/WAV.
 - Export polish from Phase 7: single-file HTML, WebP/AVIF assets, font embedding, sketch poster frames.
-- Export polish from Phase 7: single-file HTML, WebP/AVIF assets, font embedding, sketch poster frames.
 
-### Completing earlier phases (interleaved)
-- **Phase 3**: color balance, selective color, photo filter, color lookup; real font metrics (fontkit);
-  effect calibration against the corpus.
-- **Phase 4**: inline text editing on the canvas, Alt-measure redlines, canvas gradient handles,
-  multiple fills.
-- **Phase 5**: UXP Photoshop plugin for live sync and push-back (needs Photoshop installed to test).
+### Earlier phases
+Phases 3 and 4 are complete. Phase 5's Photoshop plugin is dropped (owner decision, 2026-12): the tool
+stays independent of Photoshop; "Update from PSD" (three-way merge) and PhotoCraft cover sync and rendering.
 
 ## 6. Done in this round
 

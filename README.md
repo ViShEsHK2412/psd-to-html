@@ -224,6 +224,7 @@ packages/
 ├── color/          @psdc/color       every CSS color notation, OKLCH picker math, gamut mapping
 ├── sync/           @psdc/sync        Photoshop re-import: layer matching, three-way merge, conflicts, incremental assets
 ├── raster/         @psdc/raster      PhotoCraft raster tier: renders effects CSS can't draw, opens Lab PSDs
+├── project/        @psdc/project     projects on disk: document + write-once PNG assets, snapshots, presets
 ├── code-runtime/   @psdc/code-runtime isolated sketch runtime: Canvas, WebGL, p5, q5, three.js, PixiJS, Babylon, Hydra, …
 └── fidelity/       @psdc/fidelity    headless Chrome render + pixel diff against the PSD composite
 tools/
@@ -246,7 +247,7 @@ The packages are TypeScript source consumed directly (no build step); Node runs 
 ## Testing
 
 ```sh
-npm test                    # 230 unit, complexity, fuzz and real-browser tests
+npm test                    # 239 unit, complexity, fuzz and real-browser tests
 npm run photocraft:install  # optional: PhotoCraft as the raster backend (WSL on Windows)
 npm run libs:update         # update the sketch libraries now (also runs daily on npm run lab)
 npm run stress              # full-size stress scenarios
@@ -283,9 +284,10 @@ architecture — is in [PLAN.md](PLAN.md).
 | 2 | Core HTML/CSS conversion and export | ✅ first pass |
 | 3 | Visual fidelity: adjustment layers, effect calibration, PhotoCraft raster tier, Lab PSDs | ✅ |
 | 4 | Visual editor: canvas, layer panel, inspector, CSS and HTML editors in sync, adjustment properties, inline text, measurement, gradient handles, multiple fills | ✅ |
-| 5 | Photoshop synchronization (UXP plugin, incremental re-import, preserving edits) | ⏳ started: re-import with three-way merge, conflict review, incremental assets ([details](docs/PHOTOSHOP-SYNC.md)) |
+| 5 | Photoshop synchronization: re-import with three-way merge, conflict review, incremental assets ([details](docs/PHOTOSHOP-SYNC.md)) | ✅ |
 | 6 | Creative coding layers: Three.js, p5.js, Canvas, GLSL | ⏳ started: isolated runtime, code editor, live stats ([details](docs/CREATIVE-CODING.md)) |
 | 7 | Export polish: code layers ✅ (offline, from disk), single-file mode, WebP/AVIF, font embedding | ⏳ started |
+| 8 | Studio: projects ✅ ([details](docs/PROJECTS.md)), place PSDs, sketch workspace, params, file bar, rulers and guides ([plan](docs/STUDIO-PLAN.md)) | ⏳ started |
 
 ## Acknowledgements
 

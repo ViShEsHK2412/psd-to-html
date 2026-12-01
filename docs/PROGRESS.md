@@ -74,7 +74,7 @@ Tracks what is implemented against [PLAN.md](../PLAN.md) and the measured fideli
   back. Layers can carry a semantic element and safe attributes.
 - `npm run lab:fast`: production build of the lab (the tool is personal and localhost-only, so speed comes first).
 
-**Phase 5 – Photoshop synchronization** ⏳ (started, see [PHOTOSHOP-SYNC.md](PHOTOSHOP-SYNC.md))
+**Phase 5 – Photoshop synchronization** ✅ (see [PHOTOSHOP-SYNC.md](PHOTOSHOP-SYNC.md); the UXP plugin is dropped by decision)
 - `@psdc/sync`: re-import a newer save of the PSD as a three-way merge (last import · your document · new
   import). Layers matched by Photoshop layer id, then path, then unique name. Properties merge recursively:
   Photoshop-only changes apply, your edits are kept, real overlaps are conflicts (yours by default). Photoshop
@@ -84,6 +84,14 @@ Tracks what is implemented against [PLAN.md](../PLAN.md) and the measured fideli
 - `editor.replaceDocument`: whole-document replacement as one exact undo step (node and document-level changes).
 - Lab: Update from PSD (or drop a same-name file), conflict review dialog, summary toast with Undo.
 - Fixtures: `sync/poster.psd` and `sync/revised/poster.psd` (same name, a full round of Photoshop changes).
+
+**Phase 8.1 – Projects** ✅ (see [PROJECTS.md](PROJECTS.md))
+- `@psdc/project`: projects as folders (`project.json`, `document.json`, write-once PNG assets, snapshots),
+  atomic writes, path validation, unreferenced-asset cleanup; lossless PNG on native zlib (a 113 MB layer saves
+  in ~1 s and opens in ~1 s, bit-exact); size presets and blank documents.
+- Lab: start screen (new-project presets, recent projects), New project dialog (design or sketch), Project menu,
+  Save as project for an opened PSD, autosave with a save indicator, Ctrl+S, Alt+N, snapshots with restore as one
+  undo step.
 
 **Phase 6 – Creative coding** ⏳ (started early, see [CREATIVE-CODING.md](CREATIVE-CODING.md))
 - `@psdc/code-runtime`: p5.js, three.js, GLSL and canvas sketches in sandboxed cross-site iframes (one process

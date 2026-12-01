@@ -60,6 +60,12 @@ every sketch starts with no errors, draws, and nothing is requested from the net
 also runs for 3 s at a small and a large size without errors (this caught a negative-radius crash in the
 canvas template).
 
+Projects (`packages/project/test`): PNG round trip is bit-exact including colour under near-zero alpha (no
+premultiplication loss); PNGs from other encoders (every filter type) and other colour types decode; each asset
+object gets one write-once file, shared with the baseline; unpack decodes each file once; the store creates,
+lists (most recent first), refuses a document whose assets aren't written, keeps assets a snapshot still uses,
+collects the rest, and rejects ids and file names that would leave the project folder.
+
 Photoshop re-import (`packages/sync/test`): layer matching by id and by path; an unchanged PSD changes nothing
 (same node objects, every image reused); Photoshop-only changes apply with stable node ids; CSS edits (mapped
 properties and custom declarations) survive a Photoshop change; a font size survives a text change; conflicts and
