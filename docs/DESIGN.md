@@ -220,8 +220,9 @@ switch to nearest-neighbour pixels at 200% and above (pixel preview, like Photos
 |---|---|
 | Click | Selects in the current context (Figma): outside any group the top-level layer; inside a group (a child is selected) its siblings. Prefers the top-most normal layer under the pointer: backdrops (≥ 90% of the canvas) and blended overlays (textures, light) are looked past; transparent pixels of raster layers and text line gaps don't count. |
 | Double-click / Enter | Into the selected group one level. **Shift+Enter** / **Escape**: the parent. **Tab** / **Shift+Tab**: next / previous sibling. |
-| Ctrl/⌘+click | Deepest layer under the pointer. **Shift+click** toggles. **Alt+click** steps down the stack under the pointer. |
-| Right-click | "Select layer" menu listing every layer under the pointer (top first), the current one marked; then **Show CSS** / **Show HTML** for the selection. |
+| Ctrl/⌘+click | Deepest layer under the pointer. **Shift+click** toggles. **Alt+click** steps down the stack under the pointer; **Shift+Alt+click** adds the next layer down to the selection (stacked layers). |
+| Right-click | "Select layer" menu listing every layer under the pointer (top first), the current one marked (Shift+click an entry adds or removes it); then **Show CSS** / **Show HTML** for the selection. |
+| Hit testing | A layer counts where it visibly shows: its own pixels (alpha ≥ 10), its raster or vector mask, and for clipped layers the clipping base below. Plain clicks look past layers that visibly fill the canvas (measured by their pixels, not their box); a marquee takes those only when it encloses them. |
 | Double-click a single layer | Opens its CSS rule: the CSS tab, the rule selected and scrolled to the top, focus in the editor (groups: double-click goes inside, see above). |
 | Alt+C / Alt+H | The selected layer's CSS rule / HTML element, the same way (from the canvas, the layer tree or the inspector). The inspector's `.class` chip does the same on click. |
 | Double-click a text layer | Edits its characters in place, in the preview itself (fonts, wrapping, reflow live). Escape cancels; Ctrl/⌘+Enter or a click elsewhere commits one undo step. Each character keeps its style; typed characters take the style before them. |
