@@ -15,14 +15,15 @@
     "test:watch": "vitest",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "fixtures": "node --experimental-strip-types --no-warnings tools/fixtures/generate.ts",
-    "lab": "npm --prefix lab run dev",
+    "lab": "node --experimental-strip-types --no-warnings tools/update-libraries.ts && npm --prefix lab run dev",
     "convert": "node --experimental-strip-types --no-warnings tools/cli/convert.ts",
     "corpus": "node --experimental-strip-types --no-warnings tools/fixtures/fetch-corpus.ts",
     "batch": "node --experimental-strip-types --no-warnings tools/cli/batch.ts",
     "inspect": "node --experimental-strip-types --no-warnings tools/cli/inspect.ts",
     "fidelity": "node --experimental-strip-types --no-warnings tools/cli/fidelity.ts",
     "stress": "node --experimental-strip-types --no-warnings --expose-gc --max-old-space-size=8192 tools/stress/run.ts",
-    "lab:fast": "npm --prefix lab run fast"
+    "lab:fast": "node --experimental-strip-types --no-warnings tools/update-libraries.ts && npm --prefix lab run fast",
+    "libs:update": "node --experimental-strip-types --no-warnings tools/update-libraries.ts --force"
   },
   "devDependencies": {
     "@types/node": "26.6.11",
