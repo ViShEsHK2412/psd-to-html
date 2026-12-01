@@ -31,11 +31,11 @@ describe('adjustment lookup tables', () => {
     expect(at(curveLut([{ input: 0, output: 255 }, { input: 255, output: 0 }]), 100)).toBe(155); // inverted line
   });
 
-  it('exposure: +1 stop doubles linear light', () => {
+  it('exposure: +1 stop doubles light through a 2.2 gamma (as Photoshop in 8-bit RGB)', () => {
     const lut = exposureLut(1, 0, 1);
     expect(at(lut, 0)).toBe(0);
     expect(at(lut, 255)).toBe(255);
-    expect(at(lut, 128)).toBe(176); // sRGB 128 → linear 0.216 → ×2 → 0.432 → sRGB 175.6
+    expect(at(lut, 128)).toBe(175); // (128/255)^2.2 · 2 → ^(1/2.2) = 175.4
   });
 
   it('posterize: N output levels', () => {
@@ -65,9 +65,16 @@ describe('lowerAdjustment', () => {
     expect(levels.svgFilter).toContain('<feFuncR type="table"');
   });
 
-  it('returns undefined for adjustments without a web equivalent', () => {
-    expect(lowerAdjustment('selective color', {}, 'x')).toBeUndefined();
+  it('lowers every Photoshop adjustment; color lookup needs its embedded .cube', () => {
+    for (const k of ['selective color', 'photo filter', 'color balance', 'black & white', 'vibrance', 'hue/saturation']) {
+      const out = lowerAdjustment(k, { reds: { c: 10, m: 0, y: 0, k: 0 } }, 'x');
+      expect(out, k).toBeDefined();
+    }
     expect(lowerAdjustment('color lookup', {}, 'x')).toBeUndefined();
+    const cube = ['LUT_3D_SIZE 2', '0 0 0', '1 0 0', '0 1 0', '1 1 0', '0 0 1', '1 0 1', '0 1 1', '1 1 1', ''].join('\n');
+    const lut = lowerAdjustment('color lookup', { lutFormat: 'cube', lut3DFileData: new TextEncoder().encode(cube) }, 'x')!;
+    expect(lut.svgFilter).toContain('feFuncR');
+    expect(lut.exact).toBe(false);
   });
 });
 

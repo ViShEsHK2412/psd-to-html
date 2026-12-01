@@ -240,7 +240,7 @@ class Emitter {
         markup = this.text(node, cls, decls, low, indent);
         break;
       case 'adjustment': {
-        const adj = lowerAdjustment(node.kind, node.params, `${cls}-filter`);
+        const adj = lowerAdjustment(node.kind, node.params, `${cls}-filter`, { bitDepth: this.doc.sources.psd?.bitDepth, colorMode: this.doc.sources.psd?.colorMode });
         if (!adj) {
           low.category = 'unsupported';
           low.reasons.push(`adjustment:${node.kind}`);
