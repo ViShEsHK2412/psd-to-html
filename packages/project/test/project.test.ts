@@ -80,6 +80,20 @@ describe('pack / unpack', () => {
     expect(back.files.get(back.doc.assets['img-a'] as ImageAsset)).toBe(file.assets['img-a']);
   });
 
+  it('keeps the baselines of placed PSDs, sharing files with the placed layers', () => {
+    const { doc } = docWithImage();
+    const placedBase = { ...doc, baseline: undefined };
+    const host = { ...blankDocument({ name: 'Host', width: 10, height: 10, background: 'white' }), assets: { ...doc.assets }, placedBaselines: { 'p1-stage': placedBase } };
+    const { file, pending } = packDocument(host, new WeakMap());
+    expect(pending).toHaveLength(1); // one file for the layer and its baseline
+    expect(file.placedAssets!['p1-stage']!['img-a']).toBe(file.assets['img-a']);
+    expect(JSON.stringify(file.document)).not.toContain('placedBaselines');
+    const back = unpackDocument(JSON.stringify(file));
+    expect(back.load).toHaveLength(1);
+    expect(back.doc.placedBaselines!['p1-stage']!.nodes.pic).toEqual(doc.nodes.pic);
+    expect(back.doc.placedBaselines!['p1-stage']!.assets['img-a']).toBe(back.doc.assets['img-a']);
+  });
+
   it('builds blank documents with a locked background layer (none when transparent)', () => {
     const white = blankDocument({ name: 'A', width: 100, height: 50, background: 'white' });
     expect(Object.keys(white.nodes)).toEqual(['stage', 'background']);

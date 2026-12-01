@@ -22,6 +22,9 @@ export interface DocumentFile {
   /** asset id → file name in assets/, for the document and for the baseline */
   assets: Record<string, string>;
   baselineAssets?: Record<string, string>;
+  /** baselines of placed PSDs, by group id, and their asset files (Phase 8.2) */
+  placedBaselines?: Record<string, CompositionDocument>;
+  placedAssets?: Record<string, Record<string, string>>;
 }
 
 /** An asset that has no file yet: write `asset`'s pixels to `assets/<file>`. */
@@ -59,6 +62,11 @@ export function packDocument(doc: CompositionDocument, files: WeakMap<ImageAsset
     file.baselineAssets = {};
     for (const [id, a] of imageAssets(doc.baseline)) file.baselineAssets[id] = name(id, a);
   }
+  for (const [gid, b] of Object.entries(doc.placedBaselines ?? {})) {
+    (file.placedBaselines ??= {})[gid] = JSON.parse(serializeDocument(b));
+    const map: Record<string, string> = ((file.placedAssets ??= {})[gid] = {});
+    for (const [id, a] of imageAssets(b)) map[id] = name(id, a);
+  }
   return { file, pending };
 }
 
@@ -90,6 +98,10 @@ export function unpackDocument(raw: string | DocumentFile): { doc: CompositionDo
   if (file.baseline) {
     attach(file.baseline, file.baselineAssets);
     doc.baseline = file.baseline;
+  }
+  for (const [gid, b] of Object.entries(file.placedBaselines ?? {})) {
+    attach(b, file.placedAssets?.[gid]);
+    (doc.placedBaselines ??= {})[gid] = b;
   }
   return { doc, load: [...byFile].map(([f, a]) => ({ file: f, assets: [a] })), files };
 }

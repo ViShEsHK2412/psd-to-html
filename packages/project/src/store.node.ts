@@ -148,7 +148,7 @@ export class ProjectStore {
       throw new ProjectError('The document is not valid JSON');
     }
     if (file.format !== DOCUMENT_FORMAT) throw new ProjectError('Not a project document');
-    const missing = [...Object.values(file.assets ?? {}), ...Object.values(file.baselineAssets ?? {})].filter((f) => !this.hasAsset(id, f));
+    const missing = [...Object.values(file.assets ?? {}), ...Object.values(file.baselineAssets ?? {}), ...Object.values(file.placedAssets ?? {}).flatMap((m) => Object.values(m))].filter((f) => !this.hasAsset(id, f));
     if (missing.length) throw new ProjectError(`Missing assets: ${missing.slice(0, 5).join(', ')}`, 409);
     writeAtomic(join(d, 'document.json'), json);
     return this.touch(id, { width: file.document.width, height: file.document.height });
@@ -224,7 +224,7 @@ export class ProjectStore {
     const collect = (p: string) => {
       if (!existsSync(p)) return;
       const f = JSON.parse(readFileSync(p, 'utf8')) as DocumentFile;
-      for (const v of [...Object.values(f.assets ?? {}), ...Object.values(f.baselineAssets ?? {})]) used.add(v);
+      for (const v of [...Object.values(f.assets ?? {}), ...Object.values(f.baselineAssets ?? {}), ...Object.values(f.placedAssets ?? {}).flatMap((m) => Object.values(m))]) used.add(v);
     };
     collect(join(d, 'document.json'));
     for (const s of this.snapshots(id)) collect(join(d, 'snapshots', s.id, 'document.json'));

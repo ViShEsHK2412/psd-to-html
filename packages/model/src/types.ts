@@ -326,9 +326,19 @@ export interface StageNode extends NodeBase {
   background?: Paint;
 }
 
+/** A PSD (or project) placed into another document as a group (Phase 8.2). */
+export interface Placement {
+  /** the file it came from, shown in the UI and matched by "Update from PSD" */
+  fileName: string;
+  /** prefix of every node, asset and source id that came with it (ids never collide) */
+  prefix: string;
+}
+
 export interface GroupNode extends NodeBase {
   type: 'group';
   children: string[];
+  /** set on the group a PSD or project was placed as; its baseline is `doc.placedBaselines[id]` */
+  placement?: Placement;
 }
 
 export interface ImageNode extends NodeBase {
@@ -455,4 +465,9 @@ export interface CompositionDocument {
    * restores the previous baseline too. Not serialized into composition.json.
    */
   baseline?: CompositionDocument;
+  /**
+   * Baselines of placed PSDs, by the id of the group each was placed as (Phase 8.2): the merge base
+   * for updating that group from a newer save. Not serialized into composition.json.
+   */
+  placedBaselines?: Record<string, CompositionDocument>;
 }

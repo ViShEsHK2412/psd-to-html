@@ -230,11 +230,21 @@ class Emitter {
     // A layer rendered by a raster backend (its effects have no CSS form): an image of the layer as
     // Photoshop draws it. Opacity, fill, mask and transform are in the pixels; blend mode,
     // visibility and clipping still apply here.
-    const fx = node.meta?.effectsRender as { assetId: string; left: number; top: number } | undefined;
+    const fx = node.meta?.effectsRender as { assetId: string; dx?: number; dy?: number; left?: number; top?: number } | undefined;
     if (fx && node.type !== 'group' && node.type !== 'adjustment' && this.doc.assets[fx.assetId]) {
       const asset = this.doc.assets[fx.assetId] as ImageAsset;
-      const parentAbs = node.parent ? absolutePosition(this.doc, node.parent) : { x: 0, y: 0 };
-      decls.push(['left', px(fx.left - parentAbs.x)], ['top', px(fx.top - parentAbs.y)], ['width', px(asset.width)], ['height', px(asset.height)]);
+      // dx/dy: offset from the layer (moves with it); left/top: older renders, in document coordinates
+      let left: number;
+      let top: number;
+      if (fx.dx !== undefined && fx.dy !== undefined) {
+        left = node.x + fx.dx;
+        top = node.y + fx.dy;
+      } else {
+        const parentAbs = node.parent ? absolutePosition(this.doc, node.parent) : { x: 0, y: 0 };
+        left = (fx.left ?? 0) - parentAbs.x;
+        top = (fx.top ?? 0) - parentAbs.y;
+      }
+      decls.push(['left', px(left)], ['top', px(top)], ['width', px(asset.width)], ['height', px(asset.height)]);
       low.category = 'raster';
       low.notes.push('fallback:effects-rendered-by-photocraft');
       const tag = node.type === 'text' ? ` alt="${escapeHtml(node.text.content.replace(/\n/g, ' '))}"` : ' alt=""';
@@ -260,7 +270,9 @@ class Emitter {
         markup = this.text(node, cls, decls, low, indent);
         break;
       case 'adjustment': {
-        const adj = lowerAdjustment(node.kind, node.params, `${cls}-filter`, { bitDepth: this.doc.sources.psd?.bitDepth, colorMode: this.doc.sources.psd?.colorMode });
+        // the PSD this layer came from (a placed PSD has its own colour mode and bit depth)
+        const src = (node.source?.kind === 'psd' ? this.doc.sources[node.source.sourceId] : undefined) ?? this.doc.sources.psd;
+        const adj = lowerAdjustment(node.kind, node.params, `${cls}-filter`, { bitDepth: src?.bitDepth, colorMode: src?.colorMode });
         if (!adj) {
           low.category = 'unsupported';
           low.reasons.push(`adjustment:${node.kind}`);
@@ -410,6 +422,8 @@ class Emitter {
 
   private group(node: Extract<Node, { type: 'group' }>, cls: string, decls: Decls, low: Lowering, depth: number, indent: string): string {
     decls.push(...this.box(node));
+    // A placed PSD shows its own canvas only, like a placed file in Photoshop.
+    if (node.placement) decls.push(['overflow', 'hidden']);
     const passThrough = node.blendMode === 'pass-through';
     if (!passThrough) decls.push(['isolation', 'isolate']);
     else if (node.opacity < 1) low.reasons.push('group:pass-through-with-opacity-isolates');
