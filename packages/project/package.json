@@ -1,0 +1,17 @@
+{
+  "name": "@psdc/project",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./store": "./src/store.node.ts"
+  },
+  "dependencies": {
+    "@psdc/model": "*",
+    "fast-png": "8.0.0"
+  },
+  "devDependencies": {
+    "@psdc/emit-web": "*"
+  }
+}

@@ -1,0 +1,154 @@
+import { mkdtempSync, rmSync, readdirSync, utimesSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { encode } from 'fast-png';
+import { appendChild, nodeDefaults, type ImageAsset, type ImageNode } from '@psdc/model';
+import { blankDocument, decodePng, encodePng, packDocument, unpackDocument, PRESETS } from '../src/index.ts';
+import { ProjectStore, slugify } from '../src/store.node.ts';
+
+function noise(w: number, h: number, seed = 1): Uint8ClampedArray {
+  const px = new Uint8ClampedArray(w * h * 4);
+  let s = seed;
+  for (let i = 0; i < px.length; i++) {
+    s = (s * 1103515245 + 12345) & 0x7fffffff;
+    px[i] = s >> 16;
+  }
+  return px;
+}
+
+describe('png', () => {
+  it('round-trips straight alpha exactly (no premultiplication loss)', async () => {
+    const px = noise(37, 23);
+    px[3] = 1; // nearly transparent pixel with a colour: a canvas round trip would lose it
+    px[0] = 200;
+    const png = await encodePng(px, 37, 23);
+    const back = await decodePng(png);
+    expect(back.width).toBe(37);
+    expect(back.height).toBe(23);
+    expect(Buffer.from(back.rgba).equals(Buffer.from(px))).toBe(true);
+  });
+
+  it('reads PNGs written by other encoders (every filter type), and other colour types', async () => {
+    const px = noise(64, 40, 7);
+    for (let i = 0; i < 64 * 40 * 4; i += 4) px[i + 1] = px[i]!; // some structure so the encoder picks varied filters
+    const rgba = await decodePng(encode({ width: 64, height: 40, data: new Uint8Array(px.buffer), channels: 4, depth: 8 }));
+    expect(Buffer.from(rgba.rgba).equals(Buffer.from(px))).toBe(true);
+    const gray = await decodePng(encode({ width: 2, height: 1, data: new Uint8Array([10, 250]), channels: 1, depth: 8 }));
+    expect([...gray.rgba]).toEqual([10, 10, 10, 255, 250, 250, 250, 255]);
+  });
+
+  it('rejects non-PNG data', async () => {
+    await expect(decodePng(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9]))).rejects.toThrow('Not a PNG');
+  });
+});
+
+function docWithImage() {
+  const doc = blankDocument({ name: 'Test', width: 40, height: 30, background: 'white' });
+  const asset: ImageAsset = { kind: 'image', path: 'assets/images/a.png', mime: 'image/png', width: 4, height: 3, rgba: noise(4, 3) };
+  doc.assets['img-a'] = asset;
+  const node: ImageNode = { ...nodeDefaults(), id: 'pic', name: 'Picture', parent: null, type: 'image', assetId: 'img-a', width: 4, height: 3 };
+  appendChild(doc, doc.root, node);
+  return { doc, asset };
+}
+
+describe('pack / unpack', () => {
+  it('assigns each asset object a file once, and shares files with the baseline', () => {
+    const { doc, asset } = docWithImage();
+    doc.baseline = { ...doc, baseline: undefined };
+    const files = new WeakMap<ImageAsset, string>();
+    const first = packDocument(doc, files);
+    expect(first.pending).toHaveLength(1);
+    expect(first.file.assets['img-a']).toBe(first.file.baselineAssets!['img-a']);
+    expect(JSON.stringify(first.file)).not.toContain('"rgba"');
+    // saved already: nothing pending; a replaced asset gets a new file
+    expect(packDocument(doc, files).pending).toHaveLength(0);
+    const replaced = { ...doc, assets: { ...doc.assets, 'img-a': { ...asset } } };
+    const third = packDocument(replaced, files);
+    expect(third.pending).toHaveLength(1);
+    expect(third.file.assets['img-a']).not.toBe(first.file.assets['img-a']);
+  });
+
+  it('unpacks to the same document, decoding each file once', () => {
+    const { doc } = docWithImage();
+    doc.baseline = { ...doc, baseline: undefined };
+    const { file } = packDocument(doc, new WeakMap());
+    const back = unpackDocument(JSON.stringify(file));
+    expect(back.load).toHaveLength(1);
+    expect(back.doc.nodes.pic).toEqual(doc.nodes.pic);
+    expect(back.doc.assets['img-a']).toBe(back.doc.baseline!.assets['img-a']);
+    expect(back.files.get(back.doc.assets['img-a'] as ImageAsset)).toBe(file.assets['img-a']);
+  });
+
+  it('builds blank documents with a locked background layer (none when transparent)', () => {
+    const white = blankDocument({ name: 'A', width: 100, height: 50, background: 'white' });
+    expect(Object.keys(white.nodes)).toEqual(['stage', 'background']);
+    expect(white.nodes.background!.locked).toBe(true);
+    expect(Object.keys(blankDocument({ name: 'B', width: 1, height: 1, background: 'transparent' }).nodes)).toEqual(['stage']);
+    expect(PRESETS.find((p) => p.id === 'a4')).toMatchObject({ width: 2480, height: 3508 });
+  });
+});
+
+describe('store', () => {
+  let root: string;
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+  const store = () => new ProjectStore((root = mkdtempSync(join(tmpdir(), 'psdc-projects-'))));
+
+  it('creates, lists, saves and reopens a project', async () => {
+    const s = store();
+    const a = s.create({ name: 'Charkha Poster!', kind: 'design', width: 40, height: 30 });
+    const b = s.create({ name: 'Charkha Poster!', kind: 'sketch', width: 10, height: 10 });
+    expect(a.id).toBe('charkha-poster');
+    expect(b.id).toBe('charkha-poster-2');
+    expect(s.readDocument(a.id)).toBeUndefined();
+
+    const { doc, asset } = docWithImage();
+    const { file, pending } = packDocument(doc, new WeakMap());
+    // the document can't reference assets that aren't written
+    expect(() => s.writeDocument(a.id, JSON.stringify(file))).toThrow('Missing assets');
+    for (const p of pending) s.writeAsset(a.id, p.file, await encodePng(p.asset.rgba!, p.asset.width, p.asset.height));
+    await new Promise((r) => setTimeout(r, 5));
+    s.writeDocument(a.id, JSON.stringify(file));
+    expect(s.list()[0]!.id).toBe(a.id); // most recently modified first
+
+    const back = unpackDocument(s.readDocument(a.id)!);
+    const png = await decodePng(s.readAsset(a.id, back.load[0]!.file));
+    expect(Buffer.from(png.rgba).equals(Buffer.from(asset.rgba!))).toBe(true);
+  });
+
+  it('keeps snapshots, restores them, and only collects unreferenced assets', async () => {
+    const s = store();
+    const { id } = s.create({ name: 'Snap', kind: 'design', width: 40, height: 30 });
+    const files = new WeakMap<ImageAsset, string>();
+    const { doc } = docWithImage();
+    const v1 = packDocument(doc, files);
+    for (const p of v1.pending) s.writeAsset(id, p.file, await encodePng(p.asset.rgba!, p.asset.width, p.asset.height));
+    s.writeDocument(id, JSON.stringify(v1.file));
+    const snap = s.snapshot(id, 'Before recolour');
+    expect(s.snapshots(id).map((x) => x.label)).toEqual(['Before recolour']);
+
+    // v2 replaces the image; v1's file must survive because the snapshot uses it
+    const v2doc = { ...doc, assets: { ...doc.assets, 'img-a': { ...(doc.assets['img-a'] as ImageAsset), rgba: noise(4, 3, 99) } } };
+    const v2 = packDocument(v2doc, files);
+    for (const p of v2.pending) s.writeAsset(id, p.file, await encodePng(p.asset.rgba!, p.asset.width, p.asset.height));
+    s.writeDocument(id, JSON.stringify(v2.file));
+    // make every file old enough to collect
+    const ad = join(root, id, 'assets');
+    for (const f of readdirSync(ad)) utimesSync(join(ad, f), new Date(0), new Date(0));
+    expect(s.gc(id)).toBe(0);
+    expect(unpackDocument(s.readSnapshot(id, snap.id)).doc.nodes.pic).toBeTruthy();
+
+    s.deleteSnapshot(id, snap.id);
+    expect(s.gc(id)).toBe(1);
+    expect(readdirSync(ad)).toEqual([v2.file.assets['img-a']]);
+  });
+
+  it('refuses paths outside the project', () => {
+    const s = store();
+    const { id } = s.create({ name: 'Safe', kind: 'design', width: 1, height: 1 });
+    expect(() => s.readAsset(id, '../project.json')).toThrow('Invalid asset name');
+    expect(() => s.readDocument('../etc')).toThrow('Invalid project id');
+    expect(() => s.readSnapshot(id, '..')).toThrow('Invalid snapshot id');
+    expect(slugify('  Ünïcode — Name ')).toBe('unicode-name');
+  });
+});
