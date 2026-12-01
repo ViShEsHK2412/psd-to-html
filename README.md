@@ -222,7 +222,7 @@ packages/
 ├── css-sync/       @psdc/css-sync    edited CSS → model edits + preserved custom CSS
 ├── html-sync/      @psdc/html-sync   edited HTML → text, tags, attributes, order, grouping, deletions
 ├── color/          @psdc/color       every CSS color notation, OKLCH picker math, gamut mapping
-├── sync/           @psdc/sync        Photoshop re-import: layer matching, three-way merge, conflicts, incremental assets
+├── sync/           @psdc/sync        Photoshop re-import (three-way merge, conflicts, incremental assets); placing PSDs, images and projects
 ├── raster/         @psdc/raster      PhotoCraft raster tier: renders effects CSS can't draw, opens Lab PSDs
 ├── project/        @psdc/project     projects on disk: document + write-once PNG assets, snapshots, presets
 ├── code-runtime/   @psdc/code-runtime isolated sketch runtime: Canvas, WebGL, p5, q5, three.js, PixiJS, Babylon, Hydra, …
@@ -247,7 +247,7 @@ The packages are TypeScript source consumed directly (no build step); Node runs 
 ## Testing
 
 ```sh
-npm test                    # 239 unit, complexity, fuzz and real-browser tests
+npm test                    # 248 unit, complexity, fuzz and real-browser tests
 npm run photocraft:install  # optional: PhotoCraft as the raster backend (WSL on Windows)
 npm run libs:update         # update the sketch libraries now (also runs daily on npm run lab)
 npm run stress              # full-size stress scenarios
@@ -287,7 +287,7 @@ architecture — is in [PLAN.md](PLAN.md).
 | 5 | Photoshop synchronization: re-import with three-way merge, conflict review, incremental assets ([details](docs/PHOTOSHOP-SYNC.md)) | ✅ |
 | 6 | Creative coding layers: Three.js, p5.js, Canvas, GLSL | ⏳ started: isolated runtime, code editor, live stats ([details](docs/CREATIVE-CODING.md)) |
 | 7 | Export polish: code layers ✅ (offline, from disk), single-file mode, WebP/AVIF, font embedding | ⏳ started |
-| 8 | Studio: projects ✅ ([details](docs/PROJECTS.md)), place PSDs, sketch workspace, params, file bar, rulers and guides ([plan](docs/STUDIO-PLAN.md)) | ⏳ started |
+| 8 | Studio: projects ✅ ([details](docs/PROJECTS.md)), place PSDs, images and projects ✅, sketch workspace, params, file bar, rulers and guides ([plan](docs/STUDIO-PLAN.md)) | ⏳ started |
 
 ## Acknowledgements
 

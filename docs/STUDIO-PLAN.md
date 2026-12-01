@@ -79,9 +79,12 @@ Rounds are ordered by value; each ends tested, documented, committed and pushed,
   filling the canvas), open, recent projects, autosave, snapshots (restore is one undo step); stored
   as plain folders (`~/Documents/PSDC Projects`, or `PSDC_PROJECTS_DIR`) through the local server.
   An opened PSD stays unsaved until **Save as project** (Ctrl+S). See [PROJECTS.md](PROJECTS.md).
-- **8.2 Place anything**: place a PSD into the current document as a group (its own source, so
-  "Update from PSD" works per placed PSD — the model already keys sources), place images, other
-  projects; open a PSD as a new project (today's behavior).
+- **8.2 Place anything** ✅: place PSDs (a cropped group with its own baseline, so "Update from PSD"
+  works per placed PSD), images (PNG exact, JPEG, WebP, AVIF, GIF, BMP, SVG; scaled to fit, centred,
+  full resolution) and other projects into the open document, above the selected layer; dropping a
+  file onto an open document places it (a newer save of a placed PSD updates it); an image dropped
+  with nothing open opens as a document of its size; opening a PSD is unchanged.
+  See [PHOTOSHOP-SYNC.md](PHOTOSHOP-SYNC.md#placed-psds-phase-82).
 - **8.3 Sketch workspace**: code + full-size viewport + params + console; switch Design/Sketch with one
   key; sketches as files with two-way hot reload.
 - **8.4 Params schema + panel, deterministic time + transport.**

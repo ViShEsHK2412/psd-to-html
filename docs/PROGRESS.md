@@ -93,6 +93,16 @@ Tracks what is implemented against [PLAN.md](../PLAN.md) and the measured fideli
   Save as project for an opened PSD, autosave with a save indicator, Ctrl+S, Alt+N, snapshots with restore as one
   undo step.
 
+**Phase 8.2 – Place anything** ✅
+- `@psdc/sync`: `placeDocument` / `placeImage` / `updatePlaced` / `prefixDocument`: placed PSDs and projects are
+  prefixed groups with their own baselines (`doc.placedBaselines`, saved with projects), updated by the same
+  three-way merge on just that group. Placed groups crop to their canvas.
+- PhotoCraft renders now store an offset from their layer, so they follow the layer, its groups and placements
+  (older documents with document coordinates still emit correctly).
+- Adjustment layers use their own PSD's colour mode and bit depth (placed PSDs can differ from the host).
+- Lab: Project → Place PSD or image… / Place project…, drop to place, Update from PSD targets the selected
+  placed PSD, images open as documents.
+
 **Phase 6 – Creative coding** ⏳ (started early, see [CREATIVE-CODING.md](CREATIVE-CODING.md))
 - `@psdc/code-runtime`: p5.js, three.js, GLSL and canvas sketches in sandboxed cross-site iframes (one process
   per code layer), frame meter, watchdog with fresh-site restart, loop guard, pause, dpr cap, WebGL cleanup,
