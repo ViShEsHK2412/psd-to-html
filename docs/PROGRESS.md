@@ -127,4 +127,6 @@ Tracks what is implemented against [PLAN.md](../PLAN.md) and the measured fideli
 - Hue/saturation colour ranges, vibrance's boost and photo filter's ClipColor are approximated in the browser
   (exact in the reference math); color lookup reduces a 3D LUT to per-channel curves.
 - Lab PSDs open through PhotoCraft's conversion (needs PhotoCraft installed).
-- Font metrics are estimated (0.93/0.24); real metrics via fontkit will tighten baseline placement.
+- Text: the remaining difference (~3.4%) is glyph rasterization (Photoshop vs Chrome anti-aliasing), not
+  placement: emitting with each font's real metrics measured in Chrome (`npm run fidelity -- --font-metrics`)
+  leaves the corpus unchanged (96.58% vs 96.62%).

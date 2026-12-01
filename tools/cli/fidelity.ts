@@ -23,6 +23,8 @@ const flag = (name: string, fallback: string) => {
 const outDir = resolve(flag('--out', 'out/fidelity'));
 const threshold = Number(flag('--threshold', '0.1'));
 const raster = flag('--raster', 'none');
+const fontMetrics = args.includes('--font-metrics');
+if (fontMetrics) args.splice(args.indexOf('--font-metrics'), 1);
 if (raster === 'photocraft' && !photocraftAvailable()) {
   console.error('PhotoCraft is not installed: npm run photocraft:install');
   process.exit(1);
@@ -60,7 +62,7 @@ try {
         const fx = applyEffectRenders(doc, await renderLayers(file));
         doc = fx.doc;
       }
-      const r = await measureFidelity(browser, doc, { threshold });
+      const r = await measureFidelity(browser, doc, { threshold, measureFonts: fontMetrics });
       if (!r) {
         results.push({ file: rel, error: 'no composite' });
         continue;

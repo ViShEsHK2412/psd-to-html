@@ -12,7 +12,8 @@ import { pathToFileURL } from 'node:url';
 import { chromium, type Browser } from 'playwright-core';
 import pixelmatch from 'pixelmatch';
 import { decode, encode } from 'fast-png';
-import { exportProject, type EmitOptions } from '@psdc/emit-web';
+import { exportProject, type EmitOptions, type FontMetrics } from '@psdc/emit-web';
+import type { Page } from 'playwright-core';
 import type { CompositionDocument, ImageAsset } from '@psdc/model';
 
 export interface FidelityOptions {
@@ -21,6 +22,12 @@ export interface FidelityOptions {
   emit?: EmitOptions;
   /** wait for web fonts (Google Fonts) before the screenshot. Default true */
   waitForFonts?: boolean;
+  /**
+   * Emit with each font's real ascent/descent measured in the browser (two passes). Off by default:
+   * on the corpus it changes nothing overall (text 96.58% vs 96.62%; the default 0.93/0.24 places
+   * Arial within 0.002 em), the remaining text difference being glyph rasterization.
+   */
+  measureFonts?: boolean;
 }
 
 export interface FidelityResult {
@@ -47,21 +54,34 @@ export async function measureFidelity(browser: Browser, doc: CompositionDocument
   if (!composite?.rgba) return undefined;
 
   const dir = mkdtempSync(join(tmpdir(), 'psdc-fidelity-'));
-  try {
-    const { files, result } = exportProject(doc, {
-      emit: { ...opts.emit, dataAttributes: false },
+  const write = (emit: EmitOptions) => {
+    const out = exportProject(doc, {
+      emit: { ...opts.emit, ...emit, dataAttributes: false },
       page: { head: '<style>html,body{background:transparent!important;display:block!important;min-height:0!important}</style>' },
     });
-    for (const [path, content] of files) {
+    for (const [path, content] of out.files) {
       const target = join(dir, path);
       mkdirSync(dirname(target), { recursive: true });
       writeFileSync(target, content);
     }
+    return out;
+  };
+  try {
+    let { result } = write({});
 
     const page = await browser.newPage({ viewport: { width: doc.width, height: doc.height }, deviceScaleFactor: 1 });
     try {
-      await page.goto(pathToFileURL(join(dir, 'index.html')).href, { waitUntil: 'load' });
+      const url = pathToFileURL(join(dir, 'index.html')).href;
+      await page.goto(url, { waitUntil: 'load' });
       if (opts.waitForFonts !== false) await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      // Text is placed by its baseline, which needs each font's real ascent and descent: measure
+      // them in this browser (with the page's web fonts loaded), then emit again with them.
+      if (opts.measureFonts === true && Object.keys(result.fonts).length) {
+        const metrics = await measureFontMetrics(page, Object.keys(result.fonts));
+        ({ result } = write({ fontMetrics: (family) => metrics[family] }));
+        await page.goto(url, { waitUntil: 'load' });
+        if (opts.waitForFonts !== false) await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      }
       const rendered = await page.locator(`.${result.stageClass}`).screenshot({ omitBackground: true, animations: 'disabled' });
       const img = decode(rendered);
       const actual = toRgba8(img.data, img.width, img.height, img.channels);
@@ -118,4 +138,21 @@ function flattenOnWhite(px: Uint8ClampedArray): void {
     px[i + 2] = px[i + 2]! * a + 255 * (1 - a);
     px[i + 3] = 255;
   }
+}
+
+/**
+ * Each family's ascent and descent (fractions of the font size) as this browser lays text out:
+ * the font bounding box of canvas text, which uses the same metrics as CSS line boxes.
+ */
+export async function measureFontMetrics(page: Page, families: string[]): Promise<Record<string, FontMetrics>> {
+  return page.evaluate((list) => {
+    const ctx = document.createElement('canvas').getContext('2d')!;
+    const out: Record<string, { ascent: number; descent: number }> = {};
+    for (const family of list) {
+      ctx.font = `100px "${family.replace(/"/g, '')}"`;
+      const m = ctx.measureText('Hg');
+      if (m.fontBoundingBoxAscent > 0) out[family] = { ascent: m.fontBoundingBoxAscent / 100, descent: m.fontBoundingBoxDescent / 100 };
+    }
+    return out;
+  }, families);
 }
