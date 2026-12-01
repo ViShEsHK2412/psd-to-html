@@ -345,6 +345,8 @@ export interface ShapeNode extends NodeBase {
   path?: string;
   fillRule?: 'nonzero' | 'evenodd';
   fill?: Paint;
+  /** more fills painted above `fill`, bottom to top (Figma-style fill list); solid and gradient */
+  fills?: Paint[];
   stroke?: StrokeStyle;
 }
 

@@ -3,3 +3,4 @@ export { exportProject, htmlPage, googleFontLinks, encodeAssetPng, BASE_CSS, RES
 export { formatReport, categoryLabel, type ConversionReport, type ReportEntry, type ReportCategory } from './report.ts';
 export * from './values.ts';
 export { lowerAdjustment, levelsLut, curveLut, exposureLut, posterizeLut, brightnessContrastLut, type AdjustmentLowering } from './adjustments.ts';
+export * as adjustMath from './adjust-math.ts';

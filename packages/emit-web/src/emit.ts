@@ -7,6 +7,7 @@ import {
   type CompositionDocument,
   type Effect,
   type ImageAsset,
+  type Paint,
   type Node,
   type ShapeNode,
   type TextNode,
@@ -455,6 +456,12 @@ class Emitter {
       const backgrounds = [...fx.backgroundImages];
       let color = paint?.color;
       if (fx.colorOverride !== undefined) color = fx.colorOverride;
+      // Extra fills sit above the base fill; CSS lists background layers top first.
+      for (const extra of [...(node.fills ?? [])].reverse()) {
+        const p = cssPaint(extra, fillAlpha);
+        if (!p) low.reasons.push(`fill:${extra.type}-extra-fill`);
+        else if (fx.colorOverride === undefined) backgrounds.push(p.image ?? `linear-gradient(${p.color}, ${p.color})`);
+      }
       if (paint?.image && fx.colorOverride === undefined) backgrounds.push(paint.image);
       if (color) decls.push(['background-color', color]);
       if (backgrounds.length) decls.push(['background-image', backgrounds.join(', ')]);
@@ -487,6 +494,15 @@ class Emitter {
     let defs = '';
     let fillAttr = 'none';
     const fillPaint = fx.colorOverride !== undefined ? undefined : node.fill;
+    // Extra fills: the same path again for each, above the base fill.
+    let extraPaths = '';
+    if (fx.colorOverride === undefined)
+      (node.fills ?? []).forEach((extra, i) => {
+        const f = this.svgPaint(extra, `${cls}-fill-${i + 2}`, fillAlpha, low);
+        if (!f) return;
+        defs += f.defs;
+        extraPaths += `<path d="${node.path ?? ''}" fill="${f.fill}" fill-rule="${node.fillRule ?? 'nonzero'}"/>`;
+      });
     if (fx.colorOverride !== undefined) fillAttr = fx.colorOverride;
     else if (fillPaint?.type === 'solid') fillAttr = cssColor(fillPaint.color, fillAlpha);
     else if (fillPaint?.type === 'gradient') {
@@ -500,7 +516,7 @@ class Emitter {
       const stops = fillPaint.stops
         .map((s) => `<stop offset="${round(s.offset, 4)}" stop-color="${cssColor({ ...s.color, a: 1 })}" stop-opacity="${round(s.color.a * fillAlpha, 3)}"/>`)
         .join('');
-      defs = `<defs><linearGradient id="${gid}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}">${stops}</linearGradient></defs>`;
+      defs += `<defs><linearGradient id="${gid}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}">${stops}</linearGradient></defs>`;
       fillAttr = `url(#${gid})`;
       if (fillPaint.kind !== 'linear') low.reasons.push(`fill:${fillPaint.kind}-gradient-as-linear-in-svg`);
     }
@@ -518,8 +534,23 @@ class Emitter {
     }
     const svg =
       `<svg class="${cls}"${this.attrs(node)} width="${round(node.width, 2)}" height="${round(node.height, 2)}" viewBox="0 0 ${round(node.width, 2)} ${round(node.height, 2)}" overflow="visible">` +
-      `${defs}<path d="${node.path ?? ''}" fill="${fillAttr}" fill-rule="${node.fillRule ?? 'nonzero'}"${strokeAttrs}/></svg>`;
+      `${defs}<path d="${node.path ?? ''}" fill="${fillAttr}" fill-rule="${node.fillRule ?? 'nonzero'}"${extraPaths ? '' : strokeAttrs}/>${extraPaths}${extraPaths && strokeAttrs ? `<path d="${node.path ?? ''}" fill="none"${strokeAttrs}/>` : ''}</svg>`;
     return `${indent}${svg}`;
+  }
+
+  /** An SVG fill value (and its gradient definition) for a paint. */
+  private svgPaint(p: Paint, id: string, alpha: number, low: Lowering): { fill: string; defs: string } | undefined {
+    if (p.type === 'solid') return { fill: cssColor(p.color, alpha), defs: '' };
+    if (p.type !== 'gradient') {
+      low.reasons.push(`fill:${p.type}-extra-fill`);
+      return undefined;
+    }
+    const rad = ((p.angle - 90) * Math.PI) / 180;
+    const stops = p.stops.map((s) => `<stop offset="${round(s.offset, 4)}" stop-color="${cssColor({ ...s.color, a: 1 })}" stop-opacity="${round(s.color.a * alpha, 3)}"/>`).join('');
+    return {
+      fill: `url(#${id})`,
+      defs: `<defs><linearGradient id="${id}" x1="${round(0.5 - Math.cos(rad) / 2, 4)}" y1="${round(0.5 - Math.sin(rad) / 2, 4)}" x2="${round(0.5 + Math.cos(rad) / 2, 4)}" y2="${round(0.5 + Math.sin(rad) / 2, 4)}">${stops}</linearGradient></defs>`,
+    };
   }
 
   private rasterFallback(node: Node, cls: string, decls: Decls, low: Lowering, indent: string, reason: string): string {

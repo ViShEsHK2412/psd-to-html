@@ -187,3 +187,23 @@ describe('poster fixture end to end', () => {
     expect(text).toContain('Vivid Texture');
   });
 });
+
+describe('multiple fills', () => {
+  it('stacks extra fills above the base fill (CSS background layers, SVG paths)', async () => {
+    const { appendChild, createDocument, nodeDefaults } = await import('@psdc/model');
+    const doc = createDocument({ name: 'Fills', width: 100, height: 100 });
+    const base = { ...nodeDefaults(), parent: null, width: 50, height: 50, type: 'shape' as const, fill: { type: 'solid' as const, color: { r: 255, g: 0, b: 0, a: 1 } } };
+    const grad = { type: 'gradient' as const, kind: 'linear' as const, angle: 90, scale: 1, reverse: false, stops: [{ offset: 0, color: { r: 0, g: 0, b: 0, a: 0 } }, { offset: 1, color: { r: 0, g: 0, b: 255, a: 1 } }] };
+    appendChild(doc, doc.root, { ...base, id: 'box', name: 'Box', primitive: 'rect', fills: [{ type: 'solid', color: { r: 0, g: 255, b: 0, a: 0.5 } }, grad] });
+    appendChild(doc, doc.root, { ...base, id: 'path', name: 'Path', primitive: 'path', path: 'M0 0L50 0L25 50Z', fills: [grad] });
+    const out = emitDocument(doc);
+    // top fill first: the gradient, then the green solid as a flat gradient layer; the red base is the background colour
+    const rule = /\.box \{([^}]*)\}/.exec(out.css)![1]!;
+    expect(rule).toContain('background-color: #f00');
+    const layers = /background-image: (.*);/.exec(rule)![1]!;
+    expect(layers.indexOf('linear-gradient(90deg')).toBe(0); // the top fill comes first
+    expect(layers).toContain('linear-gradient(rgb(0 255 0 / 0.5), rgb(0 255 0 / 0.5))');
+    expect(out.html.match(/<path d="M0 0L50 0L25 50Z"/g)!.length).toBe(2);
+    expect(out.html).toContain('fill="url(#path-fill-2)"');
+  });
+});
