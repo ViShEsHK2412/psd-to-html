@@ -68,7 +68,24 @@ The layer name gives **one process per code layer**, so sketches can't slow each
 | `three` | ES module; `import * as THREE from 'three'` and `three/addons/…` resolve through an import map to vendored files | `renderer.setPixelRatio(devicePixelRatio)`: the runtime caps it at the layer's `pixelRatio` (default 2). |
 | `p5` | Global mode (`setup`/`draw`) or instance mode | p5 2.x only auto-starts at page load, so the runtime starts global mode itself. |
 | `glsl` | Fragment shader | `u_time`, `u_resolution`, `u_mouse`, `fragColor` provided; compile errors are reported with the line. |
-| `canvas` / `html` | ES module | Anything the DOM allows. |
+| `q5` | Global mode, like p5 (faster, p5-compatible API) | The sketch loads before q5 so q5 finds `setup`/`draw` when it starts. |
+| `canvas` / `webgl` / `svg` / `html` | ES module, no library | Plain Canvas 2D, raw WebGL 2, SVG DOM, HTML. |
+| `pixi`, `two`, `paper`, `zdog`, `d3`, `ogl`, `regl`, `hydra`, `babylon`, `matter`, `tone` | ES module importing the library | The name records the starter template; any module sketch can import any library. |
+
+### Libraries
+
+Module sketches can import every library in `LIBRARIES` (`packages/code-runtime/src/libraries.ts`):
+`pixi.js`, `two.js`, `paper`, `zdog`, `d3`, `ogl`, `regl`, `hydra-synth`, `babylonjs`, `postprocessing`,
+`matter-js`, `cannon-es`, `@dimforge/rapier3d-compat`, `tone`, `gsap`, `animejs`, `simplex-noise`, plus
+`three` and `three/addons/…`. Each is installed with npm (exact versions, in `@psdc/code-runtime`) and
+pre-bundled on first use into one ES module (rolldown, cached in `lab/.vendor-cache`), so ESM, CommonJS and
+UMD packages load the same way, offline; three.js stays external so addons and postprocessing share it.
+Exports inline the same bundles. Sandboxed sketches get in-memory `localStorage`/`sessionStorage`.
+
+**Staying current**: `npm run lab` / `lab:fast` first run `tools/update-libraries.ts` (at most once a day):
+minor and patch updates are installed, every starter template is run in Chrome, and an update that breaks
+one is rolled back. Major updates are listed; `npm run libs:update -- --major` takes them with the same
+checks. Offline, the check is skipped.
 
 All sketches get `alpha`/transparent backgrounds by default, so a code layer composites with the
 layers below it.

@@ -18,6 +18,16 @@ the end.
 - Hardware: the lab already renders WebGL on the **RTX 4060** (not the Intel UHD) in the automation
   Chrome; 144 Hz display; 16 GB RAM, i7-13620H.
 
+### Owner decisions (2026-12)
+
+- Local only, single user, never hosted or distributed: optimize for this machine, no accounts, no
+  sharing, no git integration, no node editor (Blender + glTF import for modelling).
+- Every popular creative-coding library, plus the plain Canvas/WebGL/SVG APIs, each with a starter
+  template (done: §6).
+- Libraries stay current automatically (done: §6).
+- A simple file bar (new/open/save/rename/duplicate/delete), Photoshop rulers, guides, grid and
+  snapping, and high-quality image and video export (§4, Phase 8 and 10).
+
 ## 2. Assessment of the idea
 
 **Strong.** The model is already the hard part: a document where PSD layers, real HTML/CSS and live
@@ -73,6 +83,18 @@ Rounds are ordered by value; each ends tested, documented, committed and pushed,
 - **8.3 Sketch workspace**: code + full-size viewport + params + console; switch Design/Sketch with one
   key; sketches as files with two-way hot reload.
 - **8.4 Params schema + panel, deterministic time + transport.**
+- **8.5 File bar**: a slim menu bar (File · Edit · View · Layer · Sketch · Export) and a file panel
+  listing projects and their files (sketches, assets, PSDs): new, open, save (Ctrl+S; autosave
+  anyway), save as, rename (F2), duplicate, delete (to an in-app trash with undo), reveal in
+  Explorer, recent files. Plain folders on disk through the local server; no git.
+- **8.6 Rulers, guides, grid, snapping (Photoshop)**: rulers on top/left in px / mm / in / % with the
+  cursor position marked; drag from a ruler to create a guide; guides are movable, lockable,
+  deletable (drag back to the ruler), with exact-position entry; **New Guide Layout** (columns, rows,
+  gutters, margins, center) like Photoshop's View → Guides; grid with spacing and subdivisions;
+  pixel grid at high zoom; **Snap To** toggles for guides, grid, layers (edges and centers), document
+  bounds, and smart guides with equal-spacing and distance labels; Ctrl+; show guides, Ctrl+'
+  show grid, Ctrl+R rulers, Shift+Ctrl+; snap. Guides and grid are saved per document and never
+  exported. The current snapping (`snapRect` in editor-core) extends to these targets.
 
 ### Phase 9 — Heavy 3D
 - Worker rendering (OffscreenCanvas) for three.js/GLSL sketches; resolution scale and adaptive dpr.
@@ -81,8 +103,44 @@ Rounds are ordered by value; each ends tested, documented, committed and pushed,
 - npm imports for sketches; TypeScript IntelliSense for three/p5 in the editor.
 - Performance HUD (GPU timer queries, draw calls, memory), context budget.
 
-### Phase 10 — Output
-- High-res still export (supersampled), PNG sequence, MP4/WebM (WebCodecs, frame-stepped), GIF.
+### Phase 10 — Output (high-quality image and video)
+
+Research: PhotoCraft (the open-source Photoshop) and FilmCraft (the same team's open-source Premiere
+Pro), both by ArtCraft/storytold. PhotoCraft's **Export As**: format, quality, transparency and scale
+with a live preview and file-size estimate; one-click Quick Export to PNG; PNG/TIFF keep 16-bit, TIFF
+and OpenEXR keep 32-bit float, 8-bit formats warn when they reduce depth; real ICC colour management.
+FilmCraft: a background render queue with progress/cancel; exact rational frame timing (integer ticks,
+exact for 23.976/29.97/59.94); linear 32-bit float compositing; H.264 (CRF/CBR/VBR/2-pass), H.265 and
+NVENC hardware encoding, ProRes 422 HQ, DNxHR, PNG sequences, GIF, WAV; presets (1080p, 2160p,
+vertical) and user presets; scale to fit/fill.
+
+What fits this tool (local, one machine, an RTX 4060 that hardware-encodes H.264, HEVC and **AV1**):
+
+- **Export As dialog** (images): PNG, JPEG, WebP, AVIF, TIFF, and for pure WebGL/three.js sketches
+  16-bit PNG/TIFF and float EXR (from float render targets; HTML/CSS compositing in browsers is
+  8-bit, so mixed compositions export 8-bit with a clear note). Scale 0.25×–8× or exact pixels / print
+  size at a DPI (A4/A3 @300 dpi), transparency, quality, sRGB or Display P3 with embedded ICC,
+  supersampling (render 2–4× and downscale) for clean edges, live preview + size estimate; Quick
+  Export PNG (Ctrl+Shift+E). Very large images render in tiles (camera view offsets for 3D; clip
+  regions for the page) and are stitched without a size limit.
+- **Renderer**: the local server drives a headless Chrome (already used by the fidelity harness) with
+  deterministic frames (`HeadlessExperimental.beginFrame`): the exported frame is the same engine as
+  the editor, pixel-exact, at any scale, including code layers.
+- **Deterministic time**: sketches get a virtual clock (`requestAnimationFrame`, `performance.now`,
+  `psdc.time`, `psdc.frame`, `psdc.progress` for loops) stepped exactly 1/fps per frame with
+  rational frame rates, so heavy scenes render slower than real time but never drop or repeat a
+  frame (FilmCraft's integer ticks; canvas-sketch's frame stepping).
+- **Video**: frames piped to **ffmpeg** (local binary via npm): H.264 / HEVC / **AV1** on NVENC
+  (fast, high quality: CQ or bitrate, 8/10-bit), x264/x265 CRF for maximum quality, **ProRes 422 HQ
+  and ProRes 4444 with alpha** (for compositing in Premiere/AE/FilmCraft), PNG/EXR sequences, GIF
+  with a generated palette, WebM VP9 with alpha. Quick in-browser path for a single sketch:
+  WebCodecs + Mediabunny (no server round trip).
+- **Quality extras**: motion blur by sub-frame accumulation (N samples per frame), supersampling,
+  seamless loop helper.
+- **Render queue**: background jobs with progress, ETA, cancel, retry; presets (Instagram 1080×1350,
+  1080p30/60, 4K60, vertical 1080×1920, ProRes 4444 alpha, GIF loop, PNG sequence) and your own.
+- **Audio** (Tone.js sketches): rendered offline (OfflineAudioContext) and muxed AAC/Opus/WAV.
+- Export polish from Phase 7: single-file HTML, WebP/AVIF assets, font embedding, sketch poster frames.
 - Export polish from Phase 7: single-file HTML, WebP/AVIF assets, font embedding, sketch poster frames.
 
 ### Completing earlier phases (interleaved)
@@ -92,6 +150,19 @@ Rounds are ordered by value; each ends tested, documented, committed and pushed,
   multiple fills.
 - **Phase 5**: UXP Photoshop plugin for live sync and push-back (needs Photoshop installed to test).
 
+## 6. Done in this round
+
+- **Every popular library, with a starter template** (19 starters, grouped in the Add code layer menu):
+  Built-in (Canvas 2D, WebGL 2, SVG, HTML), Processing (p5.js, q5.js), 2D (PixiJS, Two.js, Paper.js),
+  3D (three.js, Babylon.js, Zdog), Shaders & WebGL (GLSL, OGL, regl, Hydra), Physics (Matter.js),
+  Audio (Tone.js), Data (D3). Any module sketch can also import cannon-es, Rapier, postprocessing,
+  GSAP, Anime.js and simplex-noise. Each library is pre-bundled once into one ES module (rolldown,
+  cached), so ESM/CommonJS/UMD packages all load the same way, offline, and inline into exports.
+  Every starter runs in Chrome in the test suite (small and large sizes, no errors).
+- **Libraries stay current**: `npm run lab` checks npm at most once a day, installs minor/patch
+  updates, re-runs every starter in Chrome and rolls an update back if one breaks; major updates are
+  listed (`npm run libs:update -- --major` takes them, with the same test-and-rollback).
+
 ## 5. Machine setup (one-time)
 
 - Windows Settings → System → Display → Graphics → Chrome → **High performance** (RTX 4060), and
@@ -100,6 +171,8 @@ Rounds are ordered by value; each ends tested, documented, committed and pushed,
 - Plugged in, NVIDIA "Prefer maximum performance" for Chrome.
 
 ## Sources
+
+- Export research: [PhotoCraft](https://github.com/storytold/photocraft), [FilmCraft](https://github.com/storytold/filmcraft), [FilmCraft architecture](https://github.com/storytold/filmcraft/blob/main/docs/architecture.md), [Mediabunny](https://github.com/Vanilagy/mediabunny), [MDN WebCodecs codec selection](https://developer.mozilla.org/en-US/docs/Web/API/WebCodecs_API/Codec_selection), [Chrome WebCodecs](https://developer.chrome.com/articles/webcodecs), [three.js forum: tiled high-res export](https://discourse.threejs.org/t/rendering-only-portion-of-a-scene-stitching-it-back-together-for-real-high-resolution-exports/34861), [three.js forum: 16-bit canvas](https://discourse.threejs.org/t/how-to-convert-canvastexture-to-16-bit/45275), [canvas-record](https://npmjs.com/package/canvas-record)
 
 - three.js WebGPU maturity and performance: [utsubo migration guide](https://www.utsubo.com/blog/webgpu-threejs-migration-guide), [three.js forum: WebGPURenderer slower than WebGL](https://discourse.threejs.org/t/why-webgpurenderer-performance-significantly-lower-than-webglrenderer/77629), [threejsresources: WebGPU vs WebGL](https://threejsresources.com/webgpu/vs-webgl)
 - OffscreenCanvas: [three.js manual](https://threejs.org/manual/en/offscreencanvas), [web.dev](https://web.dev/articles/offscreen-canvas), [Evil Martians](https://evilmartians.com/chronicles/faster-webgl-three-js-3d-graphics-with-offscreencanvas-and-web-workers)

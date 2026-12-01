@@ -82,6 +82,11 @@ Tracks what is implemented against [PLAN.md](../PLAN.md) and the measured fideli
 - Exit criterion met end to end: a three.js scene layered into the poster with blend mode and editable props,
   now also running in the downloaded export.
 
+- 19 starter templates across every popular library (Canvas 2D, WebGL 2, SVG, HTML, p5, q5, three.js, PixiJS,
+  Two.js, Paper.js, Babylon.js, Zdog, GLSL, OGL, regl, Hydra, Matter.js, Tone.js, D3); any module sketch can
+  import any library (plus cannon-es, Rapier, postprocessing, GSAP, Anime.js, simplex-noise); libraries are
+  vendored offline and kept current automatically (tested, with rollback).
+
 **Phase 7 – Standalone export** ⏳ (started)
 - Code layers export as standalone sketch pages (`code/<layer>.html`) with the runtime and every imported library
   inlined; they run offline and from `file://` (verified in Chrome by a test).

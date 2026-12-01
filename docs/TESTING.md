@@ -41,8 +41,12 @@ unbalanced markup blocks applying with a line number; hostile input never throws
 (deletes, text edits, moves, attributes) keeps the document valid and emittable. This suite found an emitter bug:
 style attributes of text runs with multi-word font families were not escaped.
 
+Libraries (`packages/code-runtime/test/vendor.test.ts`, `runtime.browser.test.ts`): every library bundles into
+one ES module (three kept external), and every one of the 19 starter templates runs in Chrome for 2 s at a
+small and a large layer size without errors.
+
 Code-layer export (`packages/code-runtime/test/export.browser.test.ts`): an exported project with a three.js,
-three.js + OrbitControls, p5, GLSL and canvas sketch is written to disk and opened via `file://` in Chrome:
+three.js + OrbitControls, p5, q5, GLSL, canvas, PixiJS and Matter.js sketch is written to disk and opened via `file://` in Chrome:
 every sketch starts with no errors, draws, and nothing is requested from the network. Every starter template
 also runs for 3 s at a small and a large size without errors (this caught a negative-radius crash in the
 canvas template).
