@@ -16,8 +16,12 @@
 import type { CodeNode } from '@psdc/model';
 import { runtimeBootstrap } from './bootstrap.ts';
 import type { RunMessage, SketchRuntime } from './protocol.ts';
+import { LIBRARIES, vendorFile } from './libraries.ts';
 
-/** Reads a vendored library file, e.g. `three/three.module.js`, `three-addons/controls/OrbitControls.js`, `p5/p5.min.js`. */
+/**
+ * Reads a library file: `three/three.module.js`, `three-addons/controls/OrbitControls.js`, `p5/p5.min.js`,
+ * `q5/q5.js`, or a vendored bundle `vendor/<file>` (see libraries.ts).
+ */
 export type LibraryReader = (path: string) => Promise<string | undefined>;
 
 export interface SketchExport {
@@ -39,6 +43,7 @@ export function resolveSpecifier(spec: string, from?: string): string | undefine
   if (spec === 'three/tsl') return 'three/three.tsl.js';
   if (spec.startsWith('three/addons/')) return `three-addons/${spec.slice('three/addons/'.length)}`;
   if (spec.startsWith('three/examples/jsm/')) return `three-addons/${spec.slice('three/examples/jsm/'.length)}`;
+  if (LIBRARIES.some((l) => l.specifier === spec)) return `vendor/${vendorFile(spec)}`;
   if (from && (spec.startsWith('./') || spec.startsWith('../'))) {
     const parts = from.split('/').slice(0, -1);
     for (const seg of spec.split('/')) {
@@ -97,11 +102,12 @@ export async function exportSketchPage(node: Pick<CodeNode, 'name' | 'runtime' |
   };
   let modules: string[] = [];
   let external: string[] = [];
-  if (runtime === 'p5') {
-    const p5 = await read('p5/p5.min.js');
-    if (p5 === undefined) throw new Error('Library file not found for export: p5/p5.min.js');
-    msg.libs.p5 = `data:text/javascript;base64,${base64(p5)}`;
-    modules = ['p5/p5.min.js'];
+  if (runtime === 'p5' || runtime === 'q5') {
+    const path = runtime === 'p5' ? 'p5/p5.min.js' : 'q5/q5.js';
+    const src = await read(path);
+    if (src === undefined) throw new Error(`Library file not found for export: ${path}`);
+    msg.libs[runtime] = `data:text/javascript;base64,${base64(src)}`;
+    modules = [path];
   } else if (runtime !== 'glsl') {
     const inlined = await inlineModules(node.code, read);
     msg.code = inlined.code;

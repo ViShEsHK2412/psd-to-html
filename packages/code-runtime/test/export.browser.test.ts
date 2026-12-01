@@ -12,7 +12,8 @@ import type { Browser } from 'playwright-core';
 import { launchBrowser } from '@psdc/fidelity';
 import { exportProject } from '@psdc/emit-web';
 import { appendChild, createDocument, nodeDefaults, type CodeNode, type CodeRuntime } from '@psdc/model';
-import { exportSketchPage, resolveSpecifier, TEMPLATES, type LibraryReader } from '../src/index.ts';
+import { exportSketchPage, LIBRARIES, resolveSpecifier, TEMPLATES, vendorFile, type LibraryReader } from '../src/index.ts';
+import { vendorLibrary } from '../src/vendor.node.ts';
 
 const require = createRequire(import.meta.url);
 // three's exports map hides package.json: walk up from the main entry.
@@ -25,7 +26,13 @@ const threeDir = pkgRoot('three');
 const p5Dir = pkgRoot('p5');
 
 /** Reads vendored libraries from node_modules (the lab reads the same files over HTTP). */
+const vendorDir = join(tmpdir(), 'psdc-vendor-cache');
 const read: LibraryReader = async (path) => {
+  if (path.startsWith('vendor/')) {
+    const l = LIBRARIES.find((x) => `vendor/${vendorFile(x.specifier)}` === path);
+    return l ? readFileSync(await vendorLibrary(l.specifier, vendorDir), 'utf8') : undefined;
+  }
+  if (path === 'q5/q5.js') return readFileSync(join(pkgRoot('q5'), 'q5.js'), 'utf8');
   const file = path.startsWith('three-addons/')
     ? join(threeDir, 'examples/jsm', path.slice('three-addons/'.length))
     : path.startsWith('three/')
@@ -104,6 +111,9 @@ describe('exported sketches in Chrome (file://)', () => {
       codeNode('p5', 'p5', TEMPLATES.p5.code, TEMPLATES.p5.props, 340),
       codeNode('glsl', 'glsl', TEMPLATES.glsl.code, TEMPLATES.glsl.props, 510),
       codeNode('canvas', 'canvas', TEMPLATES.canvas.code, TEMPLATES.canvas.props, 680),
+      codeNode('pixi', 'pixi', TEMPLATES.pixi.code, TEMPLATES.pixi.props, 850),
+      codeNode('q5', 'q5', TEMPLATES.q5.code, TEMPLATES.q5.props, 0),
+      codeNode('matter', 'matter', TEMPLATES.matter.code, TEMPLATES.matter.props, 170),
     ];
     for (const n of sketches) appendChild(doc, doc.root, n);
     const codePages: Record<string, string> = {};

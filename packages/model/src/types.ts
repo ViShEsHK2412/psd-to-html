@@ -359,7 +359,15 @@ export interface AdjustmentNode extends NodeBase {
   params: Record<string, unknown>;
 }
 
-export type CodeRuntime = 'three' | 'r3f' | 'p5' | 'canvas' | 'glsl' | 'html';
+/**
+ * How a code layer runs. `p5` and `q5` are classic global-mode scripts, `glsl` a fragment shader;
+ * everything else is a JavaScript module that can import any library in @psdc/code-runtime's
+ * LIBRARIES (the name says which starter template it came from).
+ */
+export type CodeRuntime =
+  | 'three' | 'r3f' | 'p5' | 'q5' | 'canvas' | 'webgl' | 'glsl' | 'html' | 'svg'
+  | 'pixi' | 'two' | 'paper' | 'zdog' | 'd3' | 'ogl' | 'regl' | 'hydra' | 'babylon'
+  | 'matter' | 'tone';
 
 /**
  * A creative-coding layer (PLAN.md §12): a live sketch rendered inside the node's box.

@@ -8,6 +8,7 @@
  * - The sketch is paused while the preview is scrolled out of view, hidden, or the tab is in
  *   the background, and resumed when it comes back (unless the user paused it).
  */
+import { importMapFor } from './libraries.ts';
 import {
   isRuntimeMessage,
   type FrameStats,
@@ -207,6 +208,7 @@ export class PreviewHost {
           props: this.spec.props ?? {},
           pixelRatio: this.spec.pixelRatio ?? 2,
           libs: this.opts.libs,
+          importMap: importMapFor(this.opts.libs),
           paused: this.shouldPause,
         });
         break;

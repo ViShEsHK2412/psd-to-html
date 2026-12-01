@@ -1,10 +1,13 @@
 import type { SketchRuntime } from './protocol.ts';
+import { MORE_TEMPLATES, type Template, type TemplateGroup } from './templates-more.ts';
+
+export type { Template, TemplateGroup };
 
 /**
  * Starter sketches. Each fills the layer's box, keeps a transparent background (so it composites
  * with the layers below), respects the devicePixelRatio cap and reads tweakable `psdc.props`.
  */
-export const TEMPLATES: Record<SketchRuntime, { label: string; code: string; props: Record<string, unknown> }> = {
+const BASE = {
   three: {
     label: 'Three.js scene',
     props: { speed: 1, color: '#3d9bff' },
@@ -130,4 +133,21 @@ requestAnimationFrame(frame);
     code: `document.body.innerHTML = '<p style="font: 600 24px system-ui; color: white; margin: 16px">Hello from a code layer</p>';
 `,
   },
+} satisfies Record<string, Omit<Template, 'group'>>;
+
+const GROUPS: Record<keyof typeof BASE, TemplateGroup> = { three: '3D', p5: 'Processing', glsl: 'Shaders & WebGL', canvas: 'Built-in', html: 'Built-in' };
+const DOCS: Record<keyof typeof BASE, string> = {
+  three: 'https://threejs.org/docs/',
+  p5: 'https://p5js.org/reference/',
+  glsl: 'https://thebookofshaders.com/',
+  canvas: 'https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API',
+  html: 'https://developer.mozilla.org/en-US/docs/Web/HTML',
 };
+
+/** Every starter sketch, keyed by runtime, in menu order within each group. */
+export const TEMPLATES: Record<SketchRuntime, Template> = {
+  ...(Object.fromEntries(Object.entries(BASE).map(([k, t]) => [k, { ...t, group: GROUPS[k as keyof typeof BASE], docs: DOCS[k as keyof typeof BASE] }])) as Record<keyof typeof BASE, Template>),
+  ...MORE_TEMPLATES,
+};
+
+export const TEMPLATE_GROUPS: TemplateGroup[] = ['Built-in', 'Processing', '2D', '3D', 'Shaders & WebGL', 'Physics', 'Audio', 'Data'];

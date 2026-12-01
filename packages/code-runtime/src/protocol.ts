@@ -31,6 +31,10 @@ export interface LibraryUrls {
   threeAddons: string;
   /** classic-script build of p5 (global and instance mode) */
   p5: string;
+  /** classic-script build of q5 (p5-compatible, faster) */
+  q5?: string;
+  /** base URL of the vendored library bundles (see libraries.ts), ending with "/" */
+  vendor?: string;
 }
 
 export type HostMessage =

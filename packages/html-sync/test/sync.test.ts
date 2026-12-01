@@ -42,7 +42,7 @@ describe('html sync: round trips', () => {
       expect(plan.arrange, doc.name).toEqual([]);
       expect(plan.edits, doc.name).toEqual([]);
     }
-  });
+  }, 30_000); // emits and parses every stress scenario; slow when browser tests run in parallel
 });
 
 describe('html sync: mappings', () => {

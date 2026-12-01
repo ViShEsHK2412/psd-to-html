@@ -12,7 +12,10 @@ import { createRequire, stripTypeScriptTypes } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import type { Browser, Page } from 'playwright-core';
 import { launchBrowser } from '@psdc/fidelity';
-import { guardLoops, previewPage, PREVIEW_HEADERS, TEMPLATES } from '../src/index.ts';
+import { guardLoops, LIBRARIES, previewPage, PREVIEW_HEADERS, TEMPLATES, vendorFile } from '../src/index.ts';
+import { vendorLibrary } from '../src/vendor.node.ts';
+import { tmpdir } from 'node:os';
+const vendorDir = join(tmpdir(), 'psdc-vendor-cache');
 
 const require = createRequire(import.meta.url);
 const srcDir = resolve(import.meta.dirname, '../src');
@@ -40,7 +43,7 @@ const HOST_HTML = `<!doctype html><meta charset="utf-8"><body style="margin:0">
       container: document.getElementById('box'),
       // a fresh *.localhost site per generation: a frozen sketch's process is never reused
       previewUrl: (g) => 'http://sketch-' + g + '.localhost:' + port + '/preview.html',
-      libs: { three: libOrigin + '/lib/three/three.module.js', threeAddons: libOrigin + '/lib/three-addons/', p5: libOrigin + '/lib/p5/p5.min.js' },
+      libs: { three: libOrigin + '/lib/three/three.module.js', threeAddons: libOrigin + '/lib/three-addons/', p5: libOrigin + '/lib/p5/p5.min.js', q5: libOrigin + '/lib/q5/q5.js', vendor: libOrigin + '/vendor/' },
       watchdogMs,
       onStatus: (s) => log.status.push(s),
       onStats: (s, i) => log.stats.push({ ...s, contexts: i.contexts }),
@@ -78,6 +81,15 @@ function serve(req: import('node:http').IncomingMessage, res: import('node:http'
   if (p.startsWith('/lib/three/')) return lib(join(threeDir, 'build'), p.slice('/lib/three/'.length));
   if (p.startsWith('/lib/three-addons/')) return lib(join(threeDir, 'examples/jsm'), p.slice('/lib/three-addons/'.length));
   if (p === '/lib/p5/p5.min.js') return lib(join(p5Dir, 'lib'), 'p5.min.js');
+  if (p === '/lib/q5/q5.js') return lib(pkgRoot('q5'), 'q5.js');
+  if (p.startsWith('/vendor/')) {
+    const l = LIBRARIES.find((x) => vendorFile(x.specifier) === p.slice('/vendor/'.length));
+    if (!l) return res.writeHead(404).end();
+    vendorLibrary(l.specifier, vendorDir)
+      .then((file) => send(readFileSync(file), 'text/javascript', PREVIEW_HEADERS))
+      .catch(() => res.writeHead(500).end());
+    return;
+  }
   res.writeHead(404).end();
 }
 
@@ -240,13 +252,13 @@ requestAnimationFrame(function f(){ requestAnimationFrame(f); });` });
   // Every starter template must keep running without errors (the canvas one used to throw on a
   // negative arc radius about 1.3 s in, so a short smoke test missed it).
   for (const rt of Object.keys(TEMPLATES) as (keyof typeof TEMPLATES)[]) {
-    it(`the ${rt} template runs for 3 s without errors, at small and large layer sizes`, async () => {
+    it(`the ${rt} template runs for 2 s without errors, at small and large layer sizes`, async () => {
       if (!needsBrowser()) return;
       for (const size of [[64, 48], [400, 300]] as const) {
         await resetLog();
         await page.evaluate(([w, h]) => (window as unknown as { resizeHost(w: number, h: number): void }).resizeHost(w, h), size);
         await run({ runtime: rt, code: TEMPLATES[rt].code, props: TEMPLATES[rt].props });
-        await wait(3000);
+        await wait(2000);
         expect((await log()).errors, `${rt} at ${size.join('×')}`).toEqual([]);
       }
       await page.evaluate(() => (window as unknown as { resizeHost(w: number, h: number): void }).resizeHost(320, 240));

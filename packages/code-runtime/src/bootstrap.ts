@@ -15,6 +15,29 @@
 export function runtimeBootstrap() {
   'use strict';
   var parentWin = window.parent;
+
+  // Sandboxed (opaque-origin) pages throw on localStorage / sessionStorage access; libraries such as
+  // q5 read them at startup. Give the sketch working in-memory storage instead.
+  ['localStorage', 'sessionStorage'].forEach(function (name) {
+    try {
+      void window[name];
+    } catch (e) {
+      var data = {};
+      var store = {
+        getItem: function (k) { return Object.prototype.hasOwnProperty.call(data, k) ? data[k] : null; },
+        setItem: function (k, v) { data[k] = String(v); },
+        removeItem: function (k) { delete data[k]; },
+        clear: function () { data = {}; },
+        key: function (i) { return Object.keys(data)[i] || null; },
+        get length() { return Object.keys(data).length; },
+      };
+      try {
+        Object.defineProperty(window, name, { configurable: true, value: store });
+      } catch (e2) {
+        /* keep the throwing accessor */
+      }
+    }
+  });
   var send = function (msg) {
     msg.__psdc = 1;
     try {
@@ -214,6 +237,7 @@ export function runtimeBootstrap() {
   var loadScript = function (src) {
     return new Promise(function (resolve, reject) {
       var s = document.createElement('script');
+      s.crossOrigin = 'anonymous'; // real error messages from library scripts (served with CORS)
       s.src = src;
       s.onload = resolve;
       s.onerror = function () {
@@ -327,6 +351,28 @@ export function runtimeBootstrap() {
       } catch (err) {
         fail(err, err && err.glslLine !== undefined ? 'syntax' : 'runtime');
       }
+      return;
+    }
+    if (msg.runtime === 'q5') {
+      // q5 starts itself once loaded and looks for setup/draw then: load the sketch first. It also
+      // asks jsdelivr for its latest version when online; answer that locally (offline-first).
+      var q5Fetch = window.fetch;
+      window.fetch = function (input) {
+        var url = String((input && input.url) || input);
+        if (url.indexOf('data.jsdelivr.com') >= 0) return Promise.reject(new Error('offline'));
+        return q5Fetch.apply(this, arguments);
+      };
+      userUrl = blobUrl(msg.code, 'text/javascript');
+      loadScript(userUrl)
+        .then(function () {
+          return loadScript(msg.libs.q5);
+        })
+        .then(function () {
+          started();
+        })
+        .catch(function (err) {
+          fail(err, 'load');
+        });
       return;
     }
     if (msg.runtime === 'p5') {
