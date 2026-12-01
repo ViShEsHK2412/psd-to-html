@@ -1,7 +1,10 @@
 /**
  * Measures how closely the generated HTML matches Photoshop's own render.
  *
- *   npm run fidelity -- <file.psd | folder> [--out out/fidelity] [--threshold 0.1]
+ *   npm run fidelity -- <file.psd | folder> [--out out/fidelity] [--threshold 0.1] [--raster photocraft]
+ *
+ * --raster photocraft: layers whose effects CSS can't reproduce are rendered by PhotoCraft (T1),
+ * and PSDs ag-psd can't read (Lab) are converted to RGB by it first.
  *
  * For each PSD with a composite: renders the HTML in headless Chrome, pixel-diffs it against the
  * composite, prints a similarity score and writes rendered/diff PNGs plus summary.json.
@@ -10,6 +13,7 @@ import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'n
 import { basename, join, relative, resolve } from 'node:path';
 import { importPsd } from '@psdc/import-psd';
 import { launchBrowser, measureFidelity } from '@psdc/fidelity';
+import { applyEffectRenders, convertToRgbPsd, photocraftAvailable, renderLayers } from '@psdc/raster';
 
 const args = process.argv.slice(2);
 const flag = (name: string, fallback: string) => {
@@ -18,6 +22,11 @@ const flag = (name: string, fallback: string) => {
 };
 const outDir = resolve(flag('--out', 'out/fidelity'));
 const threshold = Number(flag('--threshold', '0.1'));
+const raster = flag('--raster', 'none');
+if (raster === 'photocraft' && !photocraftAvailable()) {
+  console.error('PhotoCraft is not installed: npm run photocraft:install');
+  process.exit(1);
+}
 const input = args[0];
 if (!input) {
   console.error('usage: npm run fidelity -- <file.psd | folder> [--out dir] [--threshold 0.1]');
@@ -40,7 +49,17 @@ try {
   for (const file of files) {
     const rel = relative(root, file).replace(/\\/g, '/');
     try {
-      const doc = importPsd(readFileSync(file), { fileName: basename(file) });
+      let doc;
+      try {
+        doc = importPsd(readFileSync(file), { fileName: basename(file) });
+      } catch (err) {
+        if (raster !== 'photocraft') throw err;
+        doc = importPsd(await convertToRgbPsd(file), { fileName: basename(file) }); // e.g. Lab documents
+      }
+      if (raster === 'photocraft') {
+        const fx = applyEffectRenders(doc, await renderLayers(file));
+        doc = fx.doc;
+      }
       const r = await measureFidelity(browser, doc, { threshold });
       if (!r) {
         results.push({ file: rel, error: 'no composite' });

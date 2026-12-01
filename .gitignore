@@ -16,3 +16,6 @@ out/
 fixtures/generated/
 fixtures/corpus/
 fixtures/stress/
+
+# Local third-party tools (downloaded, never committed)
+.tools/

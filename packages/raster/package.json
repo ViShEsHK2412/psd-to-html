@@ -1,0 +1,18 @@
+{
+  "name": "@psdc/raster",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./effects": "./src/effects.ts"
+  },
+  "dependencies": {
+    "@psdc/emit-web": "*",
+    "@psdc/model": "*",
+    "fast-png": "8.0.0"
+  },
+  "devDependencies": {
+    "@psdc/import-psd": "*"
+  }
+}

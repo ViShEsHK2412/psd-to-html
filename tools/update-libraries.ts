@@ -14,7 +14,7 @@
  * State: node_modules/.cache/psdc/library-updates.json (last check, pending majors), read by the lab.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -107,4 +107,16 @@ try {
   if (existsSync(join(root, 'node_modules'))) main();
 } catch (err) {
   log(`skipped: ${err instanceof Error ? err.message : String(err)}`);
+}
+
+// PhotoCraft (the raster backend), when installed: a new nightly at most once a week.
+try {
+  const stamp = join(root, '.tools', 'photocraft', 'installed.txt');
+  if (existsSync(stamp) && Date.now() - statSync(stamp).mtimeMs > 7 * DAY) {
+    log('checking for a newer PhotoCraft…');
+    spawnSync('node', ['--experimental-strip-types', '--no-warnings', 'tools/install-photocraft.ts'], { cwd: root, stdio: 'inherit', shell: true, timeout: 900_000 });
+    utimesSync(stamp, new Date(), new Date());
+  }
+} catch (err) {
+  log(`PhotoCraft update skipped: ${err instanceof Error ? err.message : String(err)}`);
 }

@@ -226,6 +226,25 @@ class Emitter {
     const decls: Decls = [];
     let markup: string;
 
+    // A layer rendered by a raster backend (its effects have no CSS form): an image of the layer as
+    // Photoshop draws it. Opacity, fill, mask and transform are in the pixels; blend mode,
+    // visibility and clipping still apply here.
+    const fx = node.meta?.effectsRender as { assetId: string; left: number; top: number } | undefined;
+    if (fx && node.type !== 'group' && node.type !== 'adjustment' && this.doc.assets[fx.assetId]) {
+      const asset = this.doc.assets[fx.assetId] as ImageAsset;
+      const parentAbs = node.parent ? absolutePosition(this.doc, node.parent) : { x: 0, y: 0 };
+      decls.push(['left', px(fx.left - parentAbs.x)], ['top', px(fx.top - parentAbs.y)], ['width', px(asset.width)], ['height', px(asset.height)]);
+      low.category = 'raster';
+      low.notes.push('fallback:effects-rendered-by-photocraft');
+      const tag = node.type === 'text' ? ` alt="${escapeHtml(node.text.content.replace(/\n/g, ' '))}"` : ' alt=""';
+      markup = `${indent}<img class="${cls}"${this.attrs(node)} src="${escapeHtml(this.url(fx.assetId))}" width="${asset.width}" height="${asset.height}"${tag} draggable="false">`;
+      this.common({ ...node, opacity: 1, fillOpacity: 1, mask: undefined, transform: undefined, rotation: 0, effects: [] } as Node, cls, decls, low);
+      const layerPath = node.source?.kind === 'psd' ? node.source.path.join(' / ') : node.name;
+      this.rule(`.${cls}`, decls, `${layerPath} · ${node.type} · raster`);
+      this.report(node, low);
+      return markup;
+    }
+
     switch (node.type) {
       case 'group':
         markup = this.group(node, cls, decls, low, depth, indent);

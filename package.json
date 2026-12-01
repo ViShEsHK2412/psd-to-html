@@ -23,7 +23,8 @@
     "fidelity": "node --experimental-strip-types --no-warnings tools/cli/fidelity.ts",
     "stress": "node --experimental-strip-types --no-warnings --expose-gc --max-old-space-size=8192 tools/stress/run.ts",
     "lab:fast": "node --experimental-strip-types --no-warnings tools/update-libraries.ts && npm --prefix lab run fast",
-    "libs:update": "node --experimental-strip-types --no-warnings tools/update-libraries.ts --force"
+    "libs:update": "node --experimental-strip-types --no-warnings tools/update-libraries.ts --force",
+    "photocraft:install": "node --experimental-strip-types --no-warnings tools/install-photocraft.ts"
   },
   "devDependencies": {
     "@types/node": "26.6.11",
