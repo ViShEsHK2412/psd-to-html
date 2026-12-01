@@ -246,7 +246,7 @@ The packages are TypeScript source consumed directly (no build step); Node runs 
 ## Testing
 
 ```sh
-npm test                    # 225 unit, complexity, fuzz and real-browser tests
+npm test                    # 230 unit, complexity, fuzz and real-browser tests
 npm run photocraft:install  # optional: PhotoCraft as the raster backend (WSL on Windows)
 npm run libs:update         # update the sketch libraries now (also runs daily on npm run lab)
 npm run stress              # full-size stress scenarios
@@ -281,8 +281,8 @@ architecture — is in [PLAN.md](PLAN.md).
 | 0 | Foundations, fixtures, fidelity harness | ✅ |
 | 1 | PSD inspection and normalization | ✅ |
 | 2 | Core HTML/CSS conversion and export | ✅ first pass |
-| 3 | Visual fidelity: adjustment layers ✅, real font metrics, effect calibration, raster backends | ⏳ in progress |
-| 4 | Visual editor: canvas, layer panel, inspector, CSS editor in sync | ⏳ in progress: Figma-style canvas and inspector, OKLCH color picker, CSS and HTML source sync, layer operations, multi-select, resizable workspace |
+| 3 | Visual fidelity: adjustment layers, effect calibration, PhotoCraft raster tier, Lab PSDs | ✅ |
+| 4 | Visual editor: canvas, layer panel, inspector, CSS and HTML editors in sync, adjustment properties, inline text, measurement, gradient handles, multiple fills | ✅ |
 | 5 | Photoshop synchronization (UXP plugin, incremental re-import, preserving edits) | ⏳ started: re-import with three-way merge, conflict review, incremental assets ([details](docs/PHOTOSHOP-SYNC.md)) |
 | 6 | Creative coding layers: Three.js, p5.js, Canvas, GLSL | ⏳ started: isolated runtime, code editor, live stats ([details](docs/CREATIVE-CODING.md)) |
 | 7 | Export polish: code layers ✅ (offline, from disk), single-file mode, WebP/AVIF, font embedding | ⏳ started |

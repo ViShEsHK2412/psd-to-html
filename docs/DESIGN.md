@@ -224,6 +224,9 @@ switch to nearest-neighbour pixels at 200% and above (pixel preview, like Photos
 | Right-click | "Select layer" menu listing every layer under the pointer (top first), the current one marked; then **Show CSS** / **Show HTML** for the selection. |
 | Double-click a single layer | Opens its CSS rule: the CSS tab, the rule selected and scrolled to the top, focus in the editor (groups: double-click goes inside, see above). |
 | Alt+C / Alt+H | The selected layer's CSS rule / HTML element, the same way (from the canvas, the layer tree or the inspector). The inspector's `.class` chip does the same on click. |
+| Double-click a text layer | Edits its characters in place, in the preview itself (fonts, wrapping, reflow live). Escape cancels; Ctrl/⌘+Enter or a click elsewhere commits one undo step. Each character keeps its style; typed characters take the style before them. |
+| Hold Alt (with a selection) | Measures: 1px `--guide` lines with document-px labels from the selection to the hovered layer (the gaps between them, or to each edge when the selection is inside it), or to the canvas edges when nothing is hovered. |
+| Gradient handles | A selected shape with a gradient fill shows its gradient line: drag either end to set the angle and length (scale); Shift snaps to 15°; radial gradients show their radius. One undo step per drag. |
 | Hover a layer in the tree | Outlines it on the canvas; hidden layers (and groups with only hidden children) get a dashed outline at their model position. |
 | Drag a layer | Moves the selection 1:1 at full frame rate (the preview is moved directly, no re-render), committed on release as one undo step. Snaps to document edges/centers and other layers within 5 screen px; **Alt** disables snapping; **Shift** locks the axis. |
 | Drag on empty canvas | Marquee: layers it touches; **Shift** adds to the selection. |
@@ -231,6 +234,23 @@ switch to nearest-neighbour pixels at 200% and above (pixel preview, like Photos
 | Arrows | Move 1px, **Shift** 10px (keyboard alternative to dragging, WCAG 2.5.7). |
 | Zoom / pan | **Ctrl/⌘+wheel** or pinch zooms at the cursor (2%–6400%); **Space+drag** or middle-drag pans; **Shift+0** 100%, **Shift+1** fit, **Shift+2** selection, **Ctrl/⌘ +/−**. |
 | Motion | None: manipulation tracks the pointer directly; nothing eases after release. |
+
+### Adjustment properties
+
+The Layer tab of an adjustment layer is Photoshop's Properties panel: every parameter of every
+adjustment, each change one undo step (drags coalesce), previews drawn with the renderer's own math.
+
+| Adjustment | Controls |
+|---|---|
+| Levels | Channel (RGB, R, G, B) · input black / gamma / white · output black / white · resulting curve |
+| Curves | Channel · curve graph: click to add a point, drag to move, drag off to remove · exact input/output of the selected point |
+| Exposure, Brightness/Contrast | All sliders, legacy toggle · resulting tone curve |
+| Hue/Saturation | Master or one of six colour ranges (hue, saturation, lightness, and the range's four bounds) · Colorize |
+| Color balance | Shadows / midtones / highlights · three sliders · Preserve luminosity · the three channel curves |
+| Selective color | Nine ranges · C/M/Y/K · relative or absolute |
+| Black & White | Six colour weights · tint |
+| Photo filter, Channel mixer, Vibrance, Posterize, Threshold | All parameters (mixer: output channel, total, monochrome) |
+| Gradient map | Gradient strip, stops (colour, location, add/remove), reverse |
 
 ### Inspector
 

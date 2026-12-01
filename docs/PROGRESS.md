@@ -19,7 +19,7 @@ Tracks what is implemented against [PLAN.md](../PLAN.md) and the measured fideli
   shadows/glows/strokes/overlays, masks and clipping masks, CSS blend modes, raster fallbacks.
 - Conversion report with categories and reason codes; standalone export (`npm run convert`).
 
-**Phase 3 – Visual fidelity** ⏳ (in progress)
+**Phase 3 – Visual fidelity** ✅
 - Adjustment layers → `backdrop-filter` elements (opacity and masks behave like Photoshop's). The per-pixel math
   is PhotoCraft's reverse-engineered Photoshop math (`emit-web/src/adjust-math.ts`, every adjustment within 0.6 of a
   level of Photoshop's composites), turned into SVG filter graphs: lookup tables (levels with the shadow toe and
@@ -36,7 +36,12 @@ Tracks what is implemented against [PLAN.md](../PLAN.md) and the measured fideli
 - Fixed: CSS mask URLs in exports resolved relative to `css/` and were blocked on `file://`; masks are now
   embedded in `css/masks.css` as data URIs (PNG copies stay in `assets/masks/`).
 
-**Phase 4 – Visual editor** ⏳ (started)
+**Phase 4 – Visual editor** ✅
+- Adjustment properties for every adjustment type (Levels, Curves graph editor, Hue/Saturation with colour ranges,
+  Color balance, Selective color, Black & White, Photo filter, Channel mixer, Exposure, Brightness/Contrast,
+  Vibrance, Posterize, Threshold, Gradient map), previews from the renderer's math.
+- Inline text editing on the canvas (in the preview itself), style-preserving (`restyleRuns`, also used by the
+  HTML tab); Alt measurement; gradient handles on the canvas; multiple fills per shape (`fills`).
 - `@psdc/editor-core`: command-based editing with exact undo/redo, coalesced gestures, text baseline tracking
   and per-node edited-path tracking for future Photoshop re-import.
 - Design system for all UI in [DESIGN.md](DESIGN.md): Scaena / DialKit language, better-* rules, Base UI components.
