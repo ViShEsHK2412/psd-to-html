@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { encode } from 'fast-png';
 import { importPsd } from '@psdc/import-psd';
 import { emitDocument } from '@psdc/emit-web';
-import { validateDocument } from '@psdc/model';
+import { absolutePosition, validateDocument } from '@psdc/model';
 import { buildPoster, writeFixture } from '../../../tools/fixtures/build.ts';
 import { applyEffectRenders, layerKeys, layersNeedingRaster, photocraftAvailable, renderLayers, toWslPath } from '../src/index.ts';
 
@@ -42,13 +42,28 @@ describe('raster backend plumbing', () => {
     const title = idOf('Title');
     const { doc, rasterized } = applyEffectRenders(poster, [{ key: '0/2', png }], [title]);
     expect(rasterized).toEqual([title]);
-    const fx = doc.nodes[title]!.meta!.effectsRender as { assetId: string; left: number; top: number };
-    expect(fx).toMatchObject({ left: 10, top: 20 });
+    const fx = doc.nodes[title]!.meta!.effectsRender as { assetId: string; dx: number; dy: number };
+    const at = absolutePosition(poster, title);
+    expect(fx).toMatchObject({ dx: 10 - at.x, dy: 20 - at.y });
     expect(doc.assets[fx.assetId]).toMatchObject({ width: 4, height: 3 });
     expect(validateDocument(doc)).toEqual([]);
     const out = emitDocument(doc);
     expect(out.html).toMatch(new RegExp(`<img class="[^"]+" data-node="${title}" src="[^"]*" width="4" height="3" alt="SUMMER`));
     expect(out.report.entries.find((e) => e.id === title)!.category).toBe('raster');
+    // the render sits where Photoshop drew it, and follows the layer and its group when they move
+    const where = (d: typeof doc) => {
+      const o = emitDocument(d);
+      const head = `.${o.classes[title]} {`;
+      const at = o.css.indexOf(head);
+      const rule = o.css.slice(at, o.css.indexOf('}', at));
+      const parent = d.nodes[title]!.parent!;
+      const p = absolutePosition(d, parent);
+      return [parseFloat(/left: (-?[\d.]+)px/.exec(rule)![1]!) + p.x, parseFloat(/top: (-?[\d.]+)px/.exec(rule)![1]!) + p.y];
+    };
+    expect(where(doc)).toEqual([10, 20]);
+    const parent = doc.nodes[title]!.parent!;
+    const moved = { ...doc, nodes: { ...doc.nodes, [parent]: { ...doc.nodes[parent]!, x: doc.nodes[parent]!.x + 30 }, [title]: { ...doc.nodes[title]!, y: doc.nodes[title]!.y + 5 } } };
+    expect(where(moved)).toEqual([40, 25]);
   });
 });
 

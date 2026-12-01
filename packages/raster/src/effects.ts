@@ -3,12 +3,14 @@
  *
  * Which layers: the emitter's own report decides (any layer with an `effect:` reason: bevel & emboss,
  * satin, pattern overlays, contoured or gradient glows, non-solid strokes, effects on shapes the CSS
- * can't carry). Each gets `meta.effectsRender = { assetId, left, top }`: the layer cropped to its
- * visible pixels, in document coordinates. Everything else stays editable HTML/CSS.
+ * can't carry). Each gets `meta.effectsRender = { assetId, dx, dy }`: the layer cropped to its
+ * visible pixels, offset from the layer's own top-left, so it moves with the layer, its groups and
+ * any placement. (Older documents stored `left`/`top` in document coordinates; the emitter reads both.)
+ * Everything else stays editable HTML/CSS.
  */
 import { decode } from 'fast-png';
 import { emitDocument } from '@psdc/emit-web';
-import { hashBytes, type CompositionDocument, type ImageAsset, type Node } from '@psdc/model';
+import { absolutePosition, hashBytes, type CompositionDocument, type ImageAsset, type Node } from '@psdc/model';
 import type { LayerRender } from './photocraft.ts';
 
 /**
@@ -68,7 +70,8 @@ export function applyEffectRenders(doc: CompositionDocument, renders: LayerRende
     const assetId = `${id}-fx`;
     const asset: ImageAsset = { kind: 'image', path: `assets/fallbacks/${id}.png`, mime: 'image/png', width: crop.width, height: crop.height, rgba: crop.data, hash: hashBytes(crop.data) };
     assets[assetId] = asset;
-    nodes[id] = { ...nodes[id]!, meta: { ...nodes[id]!.meta, effectsRender: { assetId, left: crop.left, top: crop.top } } } as Node;
+    const at = absolutePosition(doc, id);
+    nodes[id] = { ...nodes[id]!, meta: { ...nodes[id]!.meta, effectsRender: { assetId, dx: crop.left - at.x, dy: crop.top - at.y } } } as Node;
     rasterized.push(id);
   }
   return { doc: { ...doc, nodes, assets }, rasterized, missing };
