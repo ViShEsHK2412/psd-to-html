@@ -41,6 +41,15 @@ unbalanced markup blocks applying with a line number; hostile input never throws
 (deletes, text edits, moves, attributes) keeps the document valid and emittable. This suite found an emitter bug:
 style attributes of text runs with multi-word font families were not escaped.
 
+Adjustments (`packages/emit-web/test/adjust-math.test.ts`, `adjust-svg.test.ts`): the reference math against
+Photoshop's composites for every rgb8 corpus adjustment (mean error ≤ 0.6 levels; invert, levels, curves,
+exposure, posterize, threshold exact), and every SVG filter graph simulated on the CPU with 8-bit intermediates
+against the reference on random colours (selective color, black & white + tint, photo filter, hue/saturation
+rotation and saturation, colorize, threshold, color balance).
+
+Raster tier (`packages/raster/test`): layer keys match Export Layers to Files, the emitter swaps rendered layers
+in as images, and (when PhotoCraft is installed) a real bevel PSD renders through it.
+
 Libraries (`packages/code-runtime/test/vendor.test.ts`, `runtime.browser.test.ts`): every library bundles into
 one ES module (three kept external), and every one of the 19 starter templates runs in Chrome for 2 s at a
 small and a large layer size without errors.

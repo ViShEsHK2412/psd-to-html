@@ -20,11 +20,18 @@ Tracks what is implemented against [PLAN.md](../PLAN.md) and the measured fideli
 - Conversion report with categories and reason codes; standalone export (`npm run convert`).
 
 **Phase 3 – Visual fidelity** ⏳ (in progress)
-- Adjustment layers → `backdrop-filter` elements (opacity and masks behave like Photoshop's); exact per-channel
-  math as SVG lookup-table filters: levels, curves (natural cubic spline), exposure (linear light), posterize,
-  threshold, gradient map, channel mixer, hue/saturation colorize (HSL lightness via lighten/darken blends),
-  invert. Approximated: brightness/contrast (modern), hue/saturation master, black & white, vibrance.
-  Not yet: color balance, selective color, photo filter, color lookup.
+- Adjustment layers → `backdrop-filter` elements (opacity and masks behave like Photoshop's). The per-pixel math
+  is PhotoCraft's reverse-engineered Photoshop math (`emit-web/src/adjust-math.ts`, every adjustment within 0.6 of a
+  level of Photoshop's composites), turned into SVG filter graphs: lookup tables (levels with the shadow toe and
+  whole-level rounding, curves, exposure, posterize, modern and legacy brightness/contrast, color balance,
+  threshold and gradient map on the W3C luminosity), linear-light matrices (photo filter, vibrance saturation),
+  max/min graphs with exact 8-bit comparisons (selective color, black & white + tint), an exact HSL hue rotation
+  and saturation with Photoshop's S = 1 clamp, color lookup (.cube, per-channel). 32-bit documents filter in linear
+  light; grayscale documents use their gray channel and ink stops.
+- Layer effects: Photoshop's tent blur and whole-pixel spread/choke for shadows and glows.
+- Raster tier T1 (`@psdc/raster`): PhotoCraft (run headless; `npm run photocraft:install`) renders layers whose
+  effects CSS can't draw (bevel & emboss, satin, contour/gradient glows, pattern overlays) and converts Lab PSDs.
+  Used automatically by `npm run convert` and the lab, and by `npm run fidelity -- --raster photocraft`.
 - Isolated groups become backdrop roots so their adjustments stay inside the group.
 - Fixed: CSS mask URLs in exports resolved relative to `css/` and were blocked on `file://`; masks are now
   embedded in `css/masks.css` as data URIs (PNG copies stay in `assets/masks/`).
@@ -97,6 +104,8 @@ Tracks what is implemented against [PLAN.md](../PLAN.md) and the measured fideli
 |---|---|---|---|---|---|
 | 2026-11-30 | Baseline | 82.55% | 69.74% | 85.73% | 96.56% |
 | 2026-11-30 | Adjustment layers + mask fix | **89.98%** | **85.66%** (rgb8: 94.15%, 16/22 exact) | 85.73% | 96.56% |
+| 2026-12-01 | PhotoCraft adjustment math, depth/mode-aware filters, tent blur | **93.41%** | **92.99%** (rgb8 99.85, rgb16 99.91, rgb32 99.13, gray 100, cmyk ~75) | 85.85% | 96.62% |
+| 2026-12-01 | + PhotoCraft raster tier (`--raster photocraft`) | — | + 24 Lab files open (89.6%) | **98.04%** | 96.62% |
 
 ## Fidelity baseline (2026-11-30)
 
@@ -113,9 +122,9 @@ Tracks what is implemented against [PLAN.md](../PLAN.md) and the measured fideli
 
 ## Known gaps / next
 
-- Adjustments in CMYK/grayscale documents run in RGB on the web (Photoshop uses the document color space); 32-bit documents use linear light. Both are flagged per layer.
-- Hue/saturation master (non-colorize) and color-range edits are approximated; color balance, selective color, photo filter and color lookup are not converted.
-- Bevel/emboss, satin, pattern overlay have no raster source in file-only mode (needs Photoshop UXP or PhotoCraft rasterizer).
+- CMYK documents: Photoshop adjusts the ink channels; the page only has RGB, so ink-channel adjustments (invert,
+  curves on inks, …) are approximated (~75%) and flagged per layer.
+- Hue/saturation colour ranges, vibrance's boost and photo filter's ClipColor are approximated in the browser
+  (exact in the reference math); color lookup reduces a 3D LUT to per-channel curves.
+- Lab PSDs open through PhotoCraft's conversion (needs PhotoCraft installed).
 - Font metrics are estimated (0.93/0.24); real metrics via fontkit will tighten baseline placement.
-- Lab color mode PSDs are rejected by ag-psd.
-- Effect formulas (shadow blur/spread, glow) still need calibration against `photoshop/effects`.

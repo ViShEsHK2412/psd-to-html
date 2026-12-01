@@ -223,6 +223,7 @@ packages/
 ├── html-sync/      @psdc/html-sync   edited HTML → text, tags, attributes, order, grouping, deletions
 ├── color/          @psdc/color       every CSS color notation, OKLCH picker math, gamut mapping
 ├── sync/           @psdc/sync        Photoshop re-import: layer matching, three-way merge, conflicts, incremental assets
+├── raster/         @psdc/raster      PhotoCraft raster tier: renders effects CSS can't draw, opens Lab PSDs
 ├── code-runtime/   @psdc/code-runtime isolated sketch runtime: Canvas, WebGL, p5, q5, three.js, PixiJS, Babylon, Hydra, …
 └── fidelity/       @psdc/fidelity    headless Chrome render + pixel diff against the PSD composite
 tools/
@@ -245,7 +246,8 @@ The packages are TypeScript source consumed directly (no build step); Node runs 
 ## Testing
 
 ```sh
-npm test                    # 213 unit, complexity, fuzz and real-browser tests
+npm test                    # 225 unit, complexity, fuzz and real-browser tests
+npm run photocraft:install  # optional: PhotoCraft as the raster backend (WSL on Windows)
 npm run libs:update         # update the sketch libraries now (also runs daily on npm run lab)
 npm run stress              # full-size stress scenarios
 npm run stress -- --heavy   # includes a 6000×6000 canvas (≈2 GB RAM)
