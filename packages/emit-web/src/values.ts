@@ -106,14 +106,28 @@ export interface ShadowGeometry {
  * the opposite way, so x = -cos(a)·d, y = sin(a)·d (screen y points down). Matches Adobe's sontocss.
  * Size/spread: spread% turns part of the size into a hard edge. CALIBRATE: blur ≈ size − spreadPx.
  */
+/**
+ * Photoshop blurs soft effects with two box passes of width `size` (a tent, variance size²/6);
+ * CSS blurs with a Gaussian of σ = blur/2. Matching the variance: blur = 2·size/√6 ≈ 0.816·size.
+ * (From PhotoCraft, fitted on psd-tools layer_effects.psd.)
+ */
+export const TENT_TO_CSS_BLUR = 2 / Math.sqrt(6);
+
+/**
+ * Spread / choke of a soft effect: a dilation of whole pixels (size × spread, rounded) and a blur
+ * of the rest, size × (1 − spread) (PhotoCraft spread_split; ag-psd effects 10.6 → 3.8 % off).
+ */
+export function softGeometry(size: number, spreadPercent: number): { blur: number; spread: number } {
+  const s = Math.min(100, Math.max(0, spreadPercent)) / 100;
+  return { blur: round(Math.max(0, size * (1 - s)) * TENT_TO_CSS_BLUR, 2), spread: Math.round(size * s) };
+}
+
 export function shadowGeometry(e: Pick<ShadowEffect, 'angle' | 'distance' | 'size' | 'spread'>): ShadowGeometry {
   const a = (e.angle * Math.PI) / 180;
-  const spreadPx = (e.size * e.spread) / 100;
   return {
     x: round(-Math.cos(a) * e.distance, 2),
     y: round(Math.sin(a) * e.distance, 2),
-    blur: round(Math.max(0, e.size - spreadPx), 2),
-    spread: round(spreadPx, 2),
+    ...softGeometry(e.size, e.spread),
   };
 }
 

@@ -23,7 +23,7 @@ import {
   cssPx as px,
   dropShadowFilter,
   escapeHtml,
-  shadowGeometry,
+  shadowGeometry, softGeometry,
   textShadow,
 } from './values.ts';
 
@@ -707,8 +707,7 @@ class Emitter {
           const c = e.color ?? e.gradient?.stops[0]?.color;
           if (!c) break;
           if (e.gradient) out.reasons.push(`effect:${e.type}-gradient-as-solid`);
-          const spreadPx = (e.size * e.spread) / 100;
-          const g = { x: 0, y: 0, blur: Math.max(0, e.size - spreadPx), spread: spreadPx };
+          const g = { x: 0, y: 0, ...softGeometry(e.size, e.spread) };
           if (target === 'box') out.boxShadows.push(boxShadow(g, color(c), e.type === 'innerGlow'));
           else if (e.type === 'innerGlow') out.reasons.push(`effect:innerGlow-on-${node.type}`);
           else if (target === 'text') out.textShadows.push(textShadow(g, color(c)));

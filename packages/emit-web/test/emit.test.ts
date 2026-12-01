@@ -15,7 +15,7 @@ import {
 describe('value conversions', () => {
   it('computes shadow offsets from Photoshop light angle', () => {
     // light from the top-left (120°) → shadow falls right and down
-    expect(shadowGeometry({ angle: 120, distance: 24, size: 30, spread: 0 })).toEqual({ x: 12, y: 20.78, blur: 30, spread: 0 });
+    expect(shadowGeometry({ angle: 120, distance: 24, size: 30, spread: 0 })).toEqual({ x: 12, y: 20.78, blur: 24.49, spread: 0 }); // tent → Gaussian: 2·30/√6
     // light from straight above (90°) → shadow straight down
     expect(shadowGeometry({ angle: 90, distance: 10, size: 10, spread: 50 })).toEqual({ x: 0, y: 10, blur: 5, spread: 5 });
   });
@@ -58,7 +58,7 @@ describe('emitDocument', () => {
     expect(out.html).toContain('<div class="button" data-node="btn"></div>');
     expect(out.css).toContain('background-color: #ff7a00;');
     expect(out.css).toContain('border-radius: 8px;');
-    expect(out.css).toContain('box-shadow: 0px 4px 8px 0px rgb(0 0 0 / 0.5);');
+    expect(out.css).toContain('box-shadow: 0px 4px 6.53px 0px rgb(0 0 0 / 0.5);');
     expect(out.report.entries[0]).toMatchObject({ category: 'native', reasons: [] });
   });
 
