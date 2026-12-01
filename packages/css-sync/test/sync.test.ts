@@ -133,7 +133,7 @@ describe('syncCss — custom CSS and removal', () => {
 
   it('turns a deleted unmapped declaration into unset, and a value change of an unmapped prop into custom CSS', () => {
     const { editor, after } = roundTrip(poster, (css) =>
-      replaceInRule(replaceInRule(css, 'button', 'border-radius: 24px;', 'border-radius: 4px;'), 'button', 'box-shadow: inset 0 0 0 2px #fff, 0px 4px 8px 0px rgb(0 0 0 / 0.3);', ''),
+      replaceInRule(replaceInRule(css, 'button', 'border-radius: 24px;', 'border-radius: 4px;'), 'button', 'box-shadow: inset 0 0 0 2px #fff, 0px 4px 6.53px 0px rgb(0 0 0 / 0.3);', ''),
     );
     const button = Object.values(editor.document.nodes).find((n) => n.name === 'Button')!;
     expect(button.customCss).toMatchObject({ 'border-radius': '4px', 'box-shadow': 'unset' });

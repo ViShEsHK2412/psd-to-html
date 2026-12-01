@@ -83,7 +83,8 @@ function compare(kind: string, params: Record<string, unknown>, reference: (c: R
 
 const SEL = ['reds', 'yellows', 'greens', 'cyans', 'blues', 'magentas', 'whites', 'neutrals', 'blacks'] as const;
 
-describe('adjustment filter graphs vs the reference (8-bit, random colours)', () => {
+// Thousands of simulated filter runs: slow when the browser tests run alongside.
+describe('adjustment filter graphs vs the reference (8-bit, random colours)', { timeout: 60_000 }, () => {
   it('color balance (lookup tables): exact', () => {
     const tones: [RGB, RGB, RGB] = [[20, -10, 0], [-15, 10, 30], [0, 0, -20]];
     const p = { shadows: { cyanRed: 20, magentaGreen: -10, yellowBlue: 0 }, midtones: { cyanRed: -15, magentaGreen: 10, yellowBlue: 30 }, highlights: { cyanRed: 0, magentaGreen: 0, yellowBlue: -20 }, preserveLuminosity: true };

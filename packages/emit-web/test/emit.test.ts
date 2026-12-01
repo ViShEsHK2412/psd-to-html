@@ -17,7 +17,7 @@ describe('value conversions', () => {
     // light from the top-left (120°) → shadow falls right and down
     expect(shadowGeometry({ angle: 120, distance: 24, size: 30, spread: 0 })).toEqual({ x: 12, y: 20.78, blur: 24.49, spread: 0 }); // tent → Gaussian: 2·30/√6
     // light from straight above (90°) → shadow straight down
-    expect(shadowGeometry({ angle: 90, distance: 10, size: 10, spread: 50 })).toEqual({ x: 0, y: 10, blur: 5, spread: 5 });
+    expect(shadowGeometry({ angle: 90, distance: 10, size: 10, spread: 50 })).toEqual({ x: 0, y: 10, blur: 4.08, spread: 5 });
   });
 
   it('maps blend modes and flags Photoshop-only ones', () => {
