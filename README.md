@@ -234,7 +234,8 @@ docs/
 ├── TESTING.md      test levels, stress scenarios and measured results
 ├── DESIGN.md       design system for every UI in the project
 ├── CREATIVE-CODING.md  code layers: architecture, performance, research
-└── PHOTOSHOP-SYNC.md   updating from a newer PSD: matching, three-way merge, conflicts
+├── PHOTOSHOP-SYNC.md   updating from a newer PSD: matching, three-way merge, conflicts
+└── STUDIO-PLAN.md      plan: projects, blank canvas, sketch studio, heavy 3D, output
 PLAN.md             research report and full architecture plan
 ```
 
