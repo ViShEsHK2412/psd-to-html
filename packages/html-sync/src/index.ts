@@ -14,6 +14,7 @@
  * inside non-text layers. Unbalanced tags block applying (with the line number), so a half-typed
  * edit never deletes layers.
  */
+import { restyleRuns } from '@psdc/editor-core';
 import { parseFragment, type DefaultTreeAdapterMap } from 'parse5';
 import { isContainer, type CompositionDocument, type Node } from '@psdc/model';
 import { ALLOWED_TAGS } from '@psdc/emit-web';
@@ -208,15 +209,8 @@ export function syncHtml(doc: CompositionDocument, generated: string, edited: st
       const after = textOf(el);
       if (after !== before) {
         patch['text.content'] = after;
-        // Keep run boundaries that still fit; the last run absorbs the change.
-        const runs = node.text.runs;
-        for (let i = 0; i < runs.length; i++) {
-          const r = runs[i]!;
-          const end = i === runs.length - 1 ? after.length : Math.min(r.end, after.length);
-          const start = Math.min(r.start, end);
-          if (start !== r.start) patch[`text.runs.${i}.start`] = start;
-          if (end !== r.end) patch[`text.runs.${i}.end`] = end;
-        }
+        // Each character keeps its run; typed characters take the style before them.
+        patch['text.runs'] = restyleRuns(node.text.runs, node.text.content, after);
       }
     }
     if (Object.keys(patch).length) plan.edits.push({ nodeId: id, patch });

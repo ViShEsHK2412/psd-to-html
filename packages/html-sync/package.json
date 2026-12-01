@@ -3,10 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/index.ts" },
+  "exports": {
+    ".": "./src/index.ts"
+  },
   "dependencies": {
     "@psdc/model": "*",
     "@psdc/emit-web": "*",
-    "parse5": "8.1.1"
+    "parse5": "8.1.1",
+    "@psdc/editor-core": "*"
   }
 }
