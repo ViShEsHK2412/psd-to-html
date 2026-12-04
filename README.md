@@ -287,7 +287,7 @@ architecture — is in [PLAN.md](PLAN.md).
 | 5 | Photoshop synchronization: re-import with three-way merge, conflict review, incremental assets ([details](docs/PHOTOSHOP-SYNC.md)) | ✅ |
 | 6 | Creative coding layers: Three.js, p5.js, Canvas, GLSL | ⏳ started: isolated runtime, code editor, live stats ([details](docs/CREATIVE-CODING.md)) |
 | 7 | Export polish: code layers ✅ (offline, from disk), single-file mode, WebP/AVIF, font embedding | ⏳ started |
-| 8 | Studio: projects ✅ ([details](docs/PROJECTS.md)), place PSDs, images and projects ✅, sketch workspace with files ✅, params and transport ✅, file bar ✅, rulers, guides and grid ✅ params, file bar, rulers and guides ([plan](docs/STUDIO-PLAN.md)) | ⏳ started |
+| 8 | Studio: projects ([details](docs/PROJECTS.md)), placing PSDs, images and projects, sketch workspace with files, parameters and transport, file bar, rulers, guides, grid and snapping ([plan](docs/STUDIO-PLAN.md)) | ✅ |
 
 ## Acknowledgements
 

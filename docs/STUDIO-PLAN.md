@@ -73,7 +73,7 @@ serve large assets.
 
 Rounds are ordered by value; each ends tested, documented, committed and pushed, like the phases so far.
 
-### Phase 8 — Studio foundation (in progress)
+### Phase 8 — Studio foundation ✅
 - **8.1 Projects** ✅: new project (blank canvas with size presets: social, screen, print at 300 ppi,
   device, custom; white, black or transparent background; or a sketch project with one code layer
   filling the canvas), open, recent projects, autosave, snapshots (restore is one undo step); stored
