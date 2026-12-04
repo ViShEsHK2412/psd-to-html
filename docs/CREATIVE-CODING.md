@@ -57,9 +57,76 @@ The layer name gives **one process per code layer**, so sketches can't slow each
 | Completion | Scope-aware local names. Also p5 globals and hooks, `THREE.*` classes, GLSL built-ins and the `psdc` API. |
 | Formatting | Prettier 3 (standalone, babel + estree) in a Web Worker, loaded on first use. **Shift+Alt+F** formats. |
 | Running | Changes re-run 400 ms after the last edit, but only when the code parses: the last good frame stays up while you type. **Ctrl/⌘+Enter** or **Ctrl/⌘+S** runs immediately. |
-| Props | `psdc.props` values appear in the inspector (number, color, boolean, text). Changing one calls `psdc.onProps(cb)` with no reload. In GLSL, numeric props become uniforms (`props.speed` → `u_speed`). |
+| Parameters | `psdc.params({...})` declares controls (below); undeclared `psdc.props` values get controls inferred from their value. Changes apply live (`psdc.onProps(cb)`), no reload. |
 | Console | `console.*` output is batched every 100 ms, capped at 500 entries per run and 300 kept. |
 | Endless loops | Stopped after 1 s with *"An endless loop was stopped at line N"*. Add `// psdc-noprotect` to opt out. |
+
+## Sketch view (Phase 8.3)
+
+**`** (backquote; **Alt+`** inside the code editor) or the header's **Design | Sketch** switch opens the
+code-first view of a code layer:
+
+- code on the left; the sketch at its **real size** (the layer's width × height, scaled to fit, so
+  `windowWidth`/`width` are what the design uses) on the right, with the transport under it, frame
+  stats, and **Parameters** and **Console** tabs;
+- a layer picker when the document has several sketches; **Run** restarts from frame 0;
+- the canvas previews stop while the Sketch view is open (a sketch never runs twice);
+- the view is remembered per browser.
+
+**Sketches as files.** In a saved project, every code layer is also a file in
+`<project>/sketches/` (`<entry>.js`, `.frag` for GLSL; unique names). The toolbar shows the file;
+clicking it opens it in VS Code. Saving the file there updates the layer at once (one undo step,
+*"Edit waves.js (on disk)"*), and edits made in the lab are written back to the file with the next
+autosave. Neither direction echoes back. Files of deleted layers are removed.
+
+## Parameters (Phase 8.4)
+
+```js
+const p = psdc.params({
+  count: { value: 120, min: 10, max: 600, step: 10, folder: 'Particles' }, // slider
+  speed: 1.5,                                                               // number
+  tint: '#ff7a1a',                                                          // colour (OKLCH picker)
+  shape: { value: 'circle', options: ['circle', 'square'] },               // choice
+  trails: true,                                                             // switch
+  offset: [0, 0],                                                           // vector (x, y[, z, w])
+  title: 'Hello',                                                           // text
+  reseed: () => randomSeed(Math.random() * 1e9),                            // button
+});
+// read p.count, p.tint… every frame; p is updated in place when a control changes
+```
+
+- The declaration is kept on the layer (`params`), so controls show even when the sketch isn't
+  running, and exports carry it. Values live in `props` and are saved with the document; a saved value
+  wins when it still fits its declaration, else the declared default is used.
+- Each control is one undo step per gesture; a changed value shows a reset button (back to the
+  declared default), and **Reset all** resets every one. Folders group controls.
+- **GLSL**: commented uniforms are parameters, no JavaScript needed:
+  `uniform float u_speed; // value=1 min=0 max=5 label=Speed`, `uniform vec3 u_tint; // value=#3366ff`
+  (a colour), `uniform bool u_invert; // value=true`, `uniform vec2 u_offset; // value=0.25,0.5`. Values
+  arrive as typed uniforms (numbers and booleans as float, colours as vec3, vectors as vec2–4).
+
+## Time and transport (Phase 8.4)
+
+A sketch's time is **virtual**: `performance.now()`, `Date.now()` and `requestAnimationFrame` timestamps
+all read one clock that advances only when a frame runs. So pause, step, seek and loop work the same for
+p5, three.js, PixiJS, GLSL and plain canvas, without changing the sketch.
+
+| Clock | Behaviour |
+|---|---|
+| **Real time** (default) | Time follows the wall clock and stands still while stopped or hidden (no jump on resume). |
+| **Fixed** (12–120 fps) | Every frame advances exactly 1/fps s: paced to real time when the sketch keeps up, never skipping a frame when it can't. Runs are reproducible frame for frame (what video export will use). |
+| **Length** | Seconds; 0 = open-ended. Without loop, playback stops at the end, like a video. |
+| **Loop** | `psdc.time` and `psdc.frame` wrap at the length: a seamless loop when the sketch draws from time. |
+
+Transport: **Space** play/stop · **→ / .** next frame · **← / ,** previous frame · **Home** start · the
+playhead scrubber (with a length). Going forward fast-forwards in place; going back replays the sketch
+from frame 0 (sketches keep state, so this is the only exact way back), with the current frame kept on
+screen until the replay catches up. Changing the mode or frame rate restarts the sketch; length and loop
+apply live. The timecode is `m:ss.cc` in real time and `m:ss:ff` (frames) at a fixed rate.
+
+In the sketch: `psdc.time` (s), `psdc.frame`, `psdc.deltaTime` (s), `psdc.fps`, `psdc.duration`,
+`psdc.progress` (0–1 through the length), `psdc.playing`; GLSL gets `u_time` and `u_frame`. The editor's
+frame meter, watchdog and endless-loop guard keep using real time.
 
 ## Runtimes
 

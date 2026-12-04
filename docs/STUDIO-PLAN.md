@@ -85,9 +85,12 @@ Rounds are ordered by value; each ends tested, documented, committed and pushed,
   file onto an open document places it (a newer save of a placed PSD updates it); an image dropped
   with nothing open opens as a document of its size; opening a PSD is unchanged.
   See [PHOTOSHOP-SYNC.md](PHOTOSHOP-SYNC.md#placed-psds-phase-82).
-- **8.3 Sketch workspace**: code + full-size viewport + params + console; switch Design/Sketch with one
-  key; sketches as files with two-way hot reload.
-- **8.4 Params schema + panel, deterministic time + transport.**
+- **8.3 Sketch workspace** ✅: code + real-size viewport + transport + params + console; ` switches
+  Design/Sketch; in projects every sketch is a file in `sketches/` with two-way live reload (VS Code
+  edits update the layer; lab edits are written back). See [CREATIVE-CODING.md](CREATIVE-CODING.md#sketch-view-phase-83).
+- **8.4 Params + time** ✅: `psdc.params()` (sliders, colours, choices, switches, vectors, text, buttons,
+  folders; GLSL uniforms from comments), saved on the layer with undo and reset; a virtual clock
+  (real time or fixed fps, length, loop) with play/stop, step, seek, scrub, identical for every library.
 - **8.5 File bar**: a slim menu bar (File · Edit · View · Layer · Sketch · Export) and a file panel
   listing projects and their files (sketches, assets, PSDs): new, open, save (Ctrl+S; autosave
   anyway), save as, rename (F2), duplicate, delete (to an in-app trash with undo), reveal in

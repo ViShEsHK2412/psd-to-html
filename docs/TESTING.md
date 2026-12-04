@@ -54,6 +54,16 @@ Libraries (`packages/code-runtime/test/vendor.test.ts`, `runtime.browser.test.ts
 one ES module (three kept external), and every one of the 19 starter templates runs in Chrome for 2 s at a
 small and a large layer size without errors.
 
+Sketch clock and parameters (`runtime.browser.test.ts`, Phase 8.4): a fixed 30 fps clock steps exactly (time stands
+still while stopped; `performance.now()` and rAF timestamps advance exactly 1/30 s per step); seeking forward in
+place and backward by replay (the sketch sees frames 0…60 in order; the transport state survives; the frame kept on
+screen is removed); a looping length wraps time and frame, and without loop playback stops exactly at the end;
+`psdc.params` normalizes every shorthand, keeps saved values that fit, updates props in place and runs button
+handlers; commented GLSL uniforms become typed parameters. Every library starter still runs under the virtual clock.
+
+Sketch files (`packages/project/test`): unique file names per code layer, rewritten only when changed, removed with
+their layer; outside edits are reported with the layer and code, the store's own writes are not.
+
 Code-layer export (`packages/code-runtime/test/export.browser.test.ts`): an exported project with a three.js,
 three.js + OrbitControls, p5, q5, GLSL, canvas, PixiJS and Matter.js sketch is written to disk and opened via `file://` in Chrome:
 every sketch starts with no errors, draws, and nothing is requested from the network. Every starter template

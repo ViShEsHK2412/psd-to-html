@@ -103,6 +103,21 @@ Tracks what is implemented against [PLAN.md](../PLAN.md) and the measured fideli
 - Lab: Project → Place PSD or image… / Place project…, drop to place, Update from PSD targets the selected
   placed PSD, images open as documents.
 
+**Phase 8.3 – Sketch workspace** ✅
+- Sketch view (` toggles): code, the sketch at real size, transport, stats, parameters, console; canvas previews
+  pause meanwhile. Shared `useSketch` hook for canvas and workspace previews.
+- `@psdc/project`: code layers mirrored to `sketches/*.js|.frag` (unique names, removed with their layer), watched
+  for outside edits (own writes ignored); server-sent events update the layer live; "Open in VS Code".
+
+**Phase 8.4 – Parameters, time and transport** ✅
+- Runtime: a virtual clock behind `performance.now()`, `Date.now()` and rAF timestamps (real time or fixed fps,
+  length, loop); transport (play / stop / step), forward seeks in place, backward seeks by replay with the
+  previous frame kept on screen; `psdc.time/frame/deltaTime/progress/…`; the loop guard moved to real time.
+- `psdc.params()` with shorthands, folders, buttons (`psdc.on`), saved values that still fit win; GLSL uniform
+  comments become parameters; props update in place.
+- Lab: Parameters panel (slider, number, colour, choice, switch, vector, text, button; reset, reset all) in the
+  Sketch view and the Code tab; declarations saved on the layer (`CodeNode.params`, `CodeNode.clock`).
+
 **Phase 6 – Creative coding** ⏳ (started early, see [CREATIVE-CODING.md](CREATIVE-CODING.md))
 - `@psdc/code-runtime`: p5.js, three.js, GLSL and canvas sketches in sandboxed cross-site iframes (one process
   per code layer), frame meter, watchdog with fresh-site restart, loop guard, pause, dpr cap, WebGL cleanup,

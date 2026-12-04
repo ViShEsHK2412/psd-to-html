@@ -13,7 +13,8 @@ The start screen shows the folder in use.
 ├── project.json          name, type (design | sketch), size, created, modified
 ├── document.json         the document: layers, text, code, CSS edits, and the last Photoshop import
 ├── assets/*.png          one PNG per image (layers, masks, effect renders, the Photoshop composite)
-└── snapshots/<id>/       snapshot.json (label, date) + a copy of document.json
+├── snapshots/<id>/       snapshot.json (label, date) + a copy of document.json
+└── sketches/*.js|.frag   every code layer's source, two-way with the lab (edit them in VS Code)
 ```
 
 ## Format
