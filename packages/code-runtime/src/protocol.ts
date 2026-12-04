@@ -44,6 +44,17 @@ export interface RunMessage {
   render?: RenderSettings;
   /** measure GPU time from the start (the performance HUD is open) */
   hud?: boolean;
+  /**
+   * The project's asset library (Phase 9.4): file name → URL, for psdc.asset(name). In the editor
+   * the local server's URLs; in exports data: URLs (made into blob URLs when first used).
+   */
+  assets?: Record<string, string>;
+  /**
+   * Library files an export carries for its loaders (three's Draco and Basis decoders): path under
+   * the library root (e.g. "three-addons/libs/draco/gltf/draco_decoder.wasm") → data: URL. Inlined
+   * modules ask for them as `psdc-lib:/<path>`.
+   */
+  libFiles?: Record<string, string>;
 }
 
 export interface LibraryUrls {

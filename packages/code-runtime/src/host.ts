@@ -40,6 +40,8 @@ export interface SketchSpec {
   files?: Record<string, string>;
   /** render resolution and adaptive quality */
   render?: RenderSettings;
+  /** the project's asset library: file name → URL (psdc.asset) */
+  assets?: Record<string, string>;
 }
 
 export interface PreviewHostOptions {
@@ -365,6 +367,7 @@ export class PreviewHost {
           stopped: this.stopped || undefined,
           render: this.spec.render,
           hud: this.hud || undefined,
+          assets: this.spec.assets,
         });
         break;
       case 'started':

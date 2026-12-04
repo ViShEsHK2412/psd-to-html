@@ -10,6 +10,8 @@
  * simplex-noise and gsap together.
  */
 
+import { psdcThreeUrl } from './three-assets.ts';
+
 export type LibraryKind = '2d' | '3d' | 'webgl' | 'physics' | 'audio' | 'animation' | 'data' | 'utility';
 
 export interface LibraryInfo {
@@ -69,6 +71,8 @@ export function importMapFor(libs: { three: string; threeAddons: string; vendor?
     'three/webgpu': libs.three.replace(/three\.module\.js$/, 'three.webgpu.js'),
     'three/tsl': libs.three.replace(/three\.module\.js$/, 'three.tsl.js'),
     'three/addons/': libs.threeAddons,
+    // three.js loaders for the asset library (Phase 9.4)
+    'psdc/three': psdcThreeUrl(),
   };
   if (libs.vendor) for (const l of LIBRARIES) map[l.specifier] = `${libs.vendor}${vendorFile(l.specifier)}`;
   return map;

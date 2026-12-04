@@ -16,6 +16,8 @@ import { EXAMPLES, guardLoops, LIBRARIES, previewPage, PREVIEW_HEADERS, TEMPLATE
 import { vendorAsset } from '../src/vendor.node.ts';
 import { compileSketch } from '../src/compile.ts';
 import { tmpdir } from 'node:os';
+import { decodePng } from '../../project/src/png.ts';
+import { library as assetLibrary } from './asset-fixtures.ts';
 const vendorDir = join(tmpdir(), 'psdc-vendor-cache');
 
 const require = createRequire(import.meta.url);
@@ -25,6 +27,7 @@ const pkgRoot = (name: string) => { let d = dirname(require.resolve(name)); whil
 const threeDir = pkgRoot('three');
 const p5Dir = pkgRoot('p5');
 
+let ASSETS: Record<string, Uint8Array> = {};
 let server: Server;
 let port = 0;
 let browser: Browser | undefined;
@@ -87,6 +90,13 @@ function serve(req: import('node:http').IncomingMessage, res: import('node:http'
   if (p.startsWith('/lib/three-addons/')) return lib(join(threeDir, 'examples/jsm'), p.slice('/lib/three-addons/'.length));
   if (p.startsWith('/lib/p5/')) return lib(join(p5Dir, 'lib'), p.slice('/lib/p5/'.length));
   if (p === '/lib/q5/q5.js') return lib(pkgRoot('q5'), 'q5.js');
+  // the asset library (Phase 9.4), as the lab serves it: /assets/<version>/<name>, open to the previews
+  if (p.startsWith('/assets/')) {
+    const name = decodeURIComponent(p.split('/').pop() ?? '');
+    const bytes = ASSETS[name];
+    if (!bytes) return res.writeHead(404, { 'access-control-allow-origin': '*' }).end();
+    return send(Buffer.from(bytes), 'application/octet-stream', PREVIEW_HEADERS);
+  }
   if (p.startsWith('/vendor/')) {
     vendorAsset(p.slice('/vendor/'.length), vendorDir)
       .then((file) => send(readFileSync(file), 'text/javascript', PREVIEW_HEADERS))
@@ -119,6 +129,7 @@ beforeAll(async () => {
     browser = undefined;
     return;
   }
+  ASSETS = await assetLibrary();
   server = createServer(serve);
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   port = (server.address() as { port: number }).port;
@@ -761,4 +772,90 @@ describe('WebGPU (Phase 9.3)', () => {
       await page.evaluate((p) => (window as unknown as { makeHost(p: number, w: number): void }).makeHost(p, 2000), port);
     }
   }, 40_000);
+});
+
+describe('asset library (Phase 9.4)', () => {
+  const runSpec = (s: object) => page.evaluate((x) => (window as unknown as { host: { run(s: object): void } }).host.run(x), s);
+  const assets = () => Object.fromEntries(Object.keys(ASSETS).map((n) => [n, `http://127.0.0.1:${port}/assets/v1/${encodeURIComponent(n)}`]));
+  const said = async (prefix: string) => (await log()).console.find((m) => m.text.startsWith(prefix))?.text;
+
+  it('gives sketches the URLs of their files (any letter case), and names what is there when one is missing', async () => {
+    if (!browser) return;
+    await resetLog();
+    const code = `const data = await (await fetch(psdc.asset('Data.JSON'))).json();
+console.log('json ' + data.n + ' ' + psdc.hasAsset('RED.png') + ' ' + psdc.assets.join(','));
+try { psdc.asset('robot.glb'); } catch (e) { console.log('missing ' + e.message); }
+requestAnimationFrame(function f() { requestAnimationFrame(f); });
+`;
+    await runSpec({ runtime: 'canvas', code: guardLoops(code).code, assets: assets() });
+    expect(await until(async () => !!(await said('missing ')))).toBe(true);
+    expect(await said('json ')).toBe('json 42 true data.json,red.png,sky.hdr,tri.bin,tri.glb,tri.gltf');
+    expect(await said('missing ')).toMatch(/No file "robot\.glb" in the asset library\. It has: data\.json, red\.png/);
+    expect((await log()).errors).toEqual([]);
+  }, 30_000);
+
+  const THREE_ASSETS = `import * as THREE from 'three';
+import { load, loadEnvironment } from 'psdc/three';
+const renderer = new THREE.WebGLRenderer({ alpha: true });
+renderer.setSize(innerWidth, innerHeight);
+document.body.append(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 100);
+camera.position.z = 3;
+const a = await load('tri.glb', renderer);
+const b = await load('tri.gltf', renderer); // its buffer: "buffers/tri.bin", found in the library by name
+const env = await loadEnvironment('sky.hdr');
+const tex = await load('red.png', renderer);
+scene.add(a.scene, b.scene);
+scene.environment = env;
+console.log(['models', a.scene.children[0].geometry.attributes.position.count, b.scene.children[0].geometry.attributes.position.count, 'hdr', env.image.width, env.mapping === THREE.EquirectangularReflectionMapping, 'png', tex.image.width, tex.colorSpace].join(' '));
+// three's Draco and Basis decoders load from next to their loaders (on the page, in a worker, in exports)
+const { DRACOLoader } = await import('three/addons/loaders/DRACOLoader.js');
+const draco = new DRACOLoader().preload();
+await draco.decoderPending;
+const { KTX2Loader } = await import('three/addons/loaders/KTX2Loader.js');
+await new KTX2Loader().detectSupport(renderer).init();
+console.log('decoders ready');
+try { await load('nope.glb'); } catch (e) { console.log('error ' + e.message); }
+renderer.setAnimationLoop(() => renderer.render(scene, camera));
+`;
+
+  it('loads glTF (binary, and with separate files), HDR and image textures through psdc/three, and finds the decoders', async () => {
+    if (!browser) return;
+    for (const worker of [false, true]) {
+      await resetLog();
+      await runSpec({ runtime: 'three', code: guardLoops(THREE_ASSETS).code, assets: assets(), render: { worker } });
+      expect(await until(async () => !!(await said('error ')) || (await log()).errors.length > 0, 20_000), `worker: ${worker}`).toBe(true);
+      expect((await log()).errors, `worker: ${worker}`).toEqual([]);
+      expect(await said('models ')).toBe('models 3 3 hdr 2 true png 4 srgb');
+      expect(await said('decoders ')).toBe('decoders ready');
+      expect(await said('error ')).toMatch(/No file "nope\.glb"/);
+      expect(await until(async () => ((await log()).stats.at(-1)?.perf as { worker?: boolean } | undefined)?.worker === worker)).toBe(true);
+    }
+  }, 60_000);
+
+  it('feeds GLSL textures from the library (iChannel0), in a worker, with errors on the uniform line', async () => {
+    if (!browser) return;
+    await resetLog();
+    const code = `uniform sampler2D iChannel0; // asset=red.png filter=nearest
+void mainImage(out vec4 c, in vec2 p) {
+  c = vec4(texture(iChannel0, p / iResolution.xy).rgb, 1.0);
+}
+`;
+    await runSpec({ runtime: 'glsl', code, assets: assets() });
+    const centre = async () => {
+      const still = await page.evaluate(() => (window as unknown as { host: { capture(): Promise<{ image: string } | undefined> } }).host.capture());
+      if (!still) return undefined;
+      const png = await decodePng(Buffer.from(still.image.split(',')[1]!, 'base64'));
+      const i = (Math.floor(png.height / 2) * png.width + Math.floor(png.width / 2)) * 4;
+      return [...png.rgba.slice(i, i + 4)];
+    };
+    expect(await until(async () => JSON.stringify(await centre()) === JSON.stringify([255, 0, 0, 255]), 10_000)).toBe(true);
+    expect((await log()).errors).toEqual([]);
+    await resetLog();
+    await runSpec({ runtime: 'glsl', code: `// a comment\nuniform sampler2D u_tex; // asset=missing.png\nvoid main() { fragColor = texture(u_tex, vec2(0.5)); }\n`, assets: assets() });
+    expect(await until(async () => (await log()).errors.length > 0)).toBe(true);
+    expect((await log()).errors[0]).toMatchObject({ line: 2, kind: 'runtime' });
+    expect((await log()).errors[0]!.message).toMatch(/^u_tex: No file "missing\.png"/);
+  }, 30_000);
 });

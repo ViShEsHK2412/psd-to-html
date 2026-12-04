@@ -1053,6 +1053,11 @@ export function runtimeBootstrap() {
         if (!new RegExp('\\buniform\\s+\\w+\\s+' + u[1] + '\\b').test(source)) header += 'uniform ' + u[0] + ' ' + u[1] + ';\n';
       });
       footer = '\nvoid main() { mainImage(fragColor, gl_FragCoord.xy); }\n';
+      // texture inputs: iChannel0–3 (images from the asset library: `uniform sampler2D iChannel0; // asset=noise.png`)
+      for (var ch = 0; ch < 4; ch++) {
+        if (new RegExp('\\biChannel' + ch + '\\b').test(source) && !new RegExp('\\buniform\\s+\\w+\\s+iChannel' + ch + '\\b').test(source)) header += 'uniform sampler2D iChannel' + ch + ';\n';
+      }
+      if (/\biChannelResolution\b/.test(source) && !/\buniform\s+\w+\s+iChannelResolution\b/.test(source)) header += 'uniform vec3 iChannelResolution[4];\n';
     }
     lineOffset = header ? header.split('\n').length - 1 : 0;
     var compile = function (type, src) {
@@ -1113,6 +1118,80 @@ export function runtimeBootstrap() {
       decl[name] = d;
     }
     if (Object.keys(decl).length) window.psdc.params(decl);
+    // Textures (Phase 9.4): every sampler2D gets a texture unit, transparent until its image loads.
+    // `// asset=wood.jpg wrap=repeat|clamp|mirror filter=mipmap|linear|nearest flip=true|false`
+    // (defaults: repeat, mipmap, flipped so the image is upright, as on Shadertoy).
+    var samplers = [];
+    var full = header + source;
+    var sre = /uniform\s+sampler2D\s+(\w+)\s*;[ \t]*(?:\/\/[ \t]*(.*))?/g;
+    var sm;
+    while ((sm = sre.exec(full))) {
+      var sopts = {};
+      String(sm[2] || '').replace(/(\w+)\s*=\s*([^\s]+)/g, function (_, key, val) {
+        sopts[key] = val;
+        return '';
+      });
+      var line = full.slice(0, sm.index).split('\n').length - lineOffset;
+      samplers.push({ name: sm[1], opts: sopts, line: Math.max(0, line) });
+    }
+    var iChanRes = gl.getUniformLocation(prog, 'iChannelResolution');
+    var chanRes = new Float32Array(12);
+    samplers.forEach(function (s, unit) {
+      var loc = gl.getUniformLocation(prog, s.name);
+      if (!loc) return; // declared but unused: compiled away
+      var tex = gl.createTexture();
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+      gl.uniform1i(loc, unit);
+      var name = s.opts.asset;
+      if (!name) return;
+      var report = function (err) {
+        send({ type: 'error', error: { message: s.name + ': ' + ((err && err.message) || String(err)), line: s.line, column: 0, kind: 'runtime' } });
+      };
+      var url;
+      try {
+        url = window.psdc.asset(name);
+      } catch (err) {
+        report(err);
+        return;
+      }
+      if (!/\.(png|jpe?g|webp|avif|gif|bmp)$/i.test(name)) {
+        report(new Error(name + ' is not an image: shader textures take .png, .jpg, .webp, .avif or .gif'));
+        return;
+      }
+      var flip = s.opts.flip !== 'false';
+      fetch(url)
+        .then(function (r) {
+          if (!r.ok) throw new Error('Could not load ' + name + ' (HTTP ' + r.status + ')');
+          return r.blob();
+        })
+        .then(function (blob) {
+          return createImageBitmap(blob, { imageOrientation: flip ? 'flipY' : 'from-image', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+        })
+        .then(function (bmp) {
+          if (gl.isContextLost()) return;
+          gl.activeTexture(gl.TEXTURE0 + unit);
+          gl.bindTexture(gl.TEXTURE_2D, tex);
+          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bmp);
+          var wrap = s.opts.wrap === 'clamp' ? gl.CLAMP_TO_EDGE : s.opts.wrap === 'mirror' ? gl.MIRRORED_REPEAT : gl.REPEAT;
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
+          var filter = s.opts.filter || 'mipmap';
+          if (filter === 'mipmap') gl.generateMipmap(gl.TEXTURE_2D);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter === 'nearest' ? gl.NEAREST : filter === 'mipmap' ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter === 'nearest' ? gl.NEAREST : gl.LINEAR);
+          var ch = /^iChannel([0-3])$/.exec(s.name);
+          if (ch && iChanRes) {
+            chanRes.set([bmp.width, bmp.height, 1], Number(ch[1]) * 3);
+            gl.uniform3fv(iChanRes, chanRes);
+          }
+          if (bmp.close) bmp.close();
+          if (!playing && !paused && seekTarget < 0) runFrame(); // the transport is stopped: show the texture now
+        })
+        .catch(report);
+    });
     var uFrame = gl.getUniformLocation(prog, 'u_frame');
     var hexToRgb = function (h) {
       var n = parseInt(h.slice(1, 7), 16);
@@ -1176,7 +1255,79 @@ export function runtimeBootstrap() {
     requestAnimationFrame(frame);
   };
 
+  // ---- the asset library (Phase 9.4) ---------------------------------------------------------------
+  // psdc.asset(name) → a URL any loader takes (three's, p5's loadImage / loadModel, fetch, <video>).
+  // Exports carry assets as data: URLs; each becomes a blob URL when first asked for, ending in
+  // "#<name>" so loaders that look at the extension (p5's loadModel) still see it.
+  var assetUrls = {};
+  var assetCache = {};
+  var assetKey = function (name) {
+    name = String(name);
+    if (Object.prototype.hasOwnProperty.call(assetUrls, name)) return name;
+    // forgiving: a path ("textures/wood.png", as a .gltf refers to its files) and any letter case
+    var base = name.split(/[\\/]/).pop().split(/[?#]/)[0];
+    try {
+      base = decodeURIComponent(base);
+    } catch (e) {
+      /* not encoded */
+    }
+    var lower = base.toLowerCase();
+    for (var k in assetUrls) if (k.toLowerCase() === lower) return k;
+    return null;
+  };
+  var assetUrl = function (name) {
+    var key = assetKey(name);
+    if (key === null) return null;
+    if (!assetCache[key]) {
+      var u = assetUrls[key];
+      var m = /^data:([^;,]*)(;base64)?,/.exec(u);
+      if (m) {
+        var body = u.slice(m[0].length);
+        var bytes;
+        if (m[2]) {
+          var bin = atob(body);
+          bytes = new Uint8Array(bin.length);
+          for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        } else bytes = new TextEncoder().encode(decodeURIComponent(body));
+        u = URL.createObjectURL(new Blob([bytes], { type: m[1] || 'application/octet-stream' })) + '#' + encodeURIComponent(key);
+      }
+      assetCache[key] = u;
+    }
+    return assetCache[key];
+  };
+  var assetNames = function () {
+    return Object.keys(assetUrls).sort();
+  };
+  var missingAsset = function (name, standalone) {
+    var names = assetNames();
+    return new Error(
+      'No file "' + name + '" in the asset library' +
+        (names.length ? '. It has: ' + names.slice(0, 12).join(', ') + (names.length > 12 ? ', …' : '') : standalone ? '' : ': it is empty. Add files in the Assets tab of the Sketch view'),
+    );
+  };
+  // Exports inline three's addons as data: URLs; the loaders' default decoder locations (relative to
+  // import.meta.url) become psdc-lib:/<path>, answered from the files the export carries.
+  var libFiles = {};
+  var libFetch = null;
+  var installLibFetch = function () {
+    if (libFetch || !window.fetch) return;
+    libFetch = window.fetch;
+    window.fetch = function (input) {
+      var url = String((input && input.url) || input);
+      if (url.indexOf('psdc-lib:') === 0) {
+        var path = url.slice('psdc-lib:'.length).replace(/^\/+/, '');
+        if (Object.prototype.hasOwnProperty.call(libFiles, path)) return libFetch.call(this, libFiles[path]);
+        return Promise.reject(new TypeError('This export does not include ' + path));
+      }
+      return libFetch.apply(this, arguments);
+    };
+  };
+
   var run = function (msg) {
+    assetUrls = msg.assets || {};
+    assetCache = {};
+    libFiles = msg.libFiles || {};
+    installLibFetch();
     realDpr = window.devicePixelRatio || 1;
     dprCap = msg.pixelRatio > 0 ? msg.pixelRatio : 2;
     hudOn = !!msg.hud;
@@ -1213,6 +1364,16 @@ export function runtimeBootstrap() {
       },
       /** psdc.on('name', fn): runs when the button parameter "name" is pressed. */
       on: on,
+      /** The URL of a file in the project's asset library, for any loader: psdc.asset('robot.glb'). */
+      asset: function (name) {
+        var u = assetUrl(name);
+        if (u === null) throw missingAsset(name, msg.standalone);
+        return u;
+      },
+      /** Whether the asset library has a file (by name; any letter case). */
+      hasAsset: function (name) {
+        return assetKey(name) !== null;
+      },
       _emit: function (p) {
         // update in place: sketches may hold the object psdc.params() returned
         for (var k in props) if (!(k in p)) delete props[k];
@@ -1232,6 +1393,8 @@ export function runtimeBootstrap() {
       /** 0–1 through the duration (0 when open-ended) */
       progress: { get: function () { return clock.duration > 0 ? Math.min(1, timeInfo().time / clock.duration) : 0; } },
       playing: { get: function () { return timeInfo().playing; } },
+      /** the asset library's file names */
+      assets: { get: assetNames },
     });
     if (msg.paused) paused = true;
     if (!msg.standalone || render.adaptive) scheduleMeter();
@@ -1432,6 +1595,9 @@ export function runtimeBootstrap() {
             return r.text();
           })
           .then(function (src) {
+            // the module runs from a blob: URL, which nothing resolves against: files it finds next
+            // to itself (three's Draco and Basis decoders) stay where it came from
+            if (/^https?:/.test(url)) src = src.replace(/\bimport\.meta\.url\b/g, JSON.stringify(url));
             return rewrite(src, url, chain.concat([url]));
           });
       });
