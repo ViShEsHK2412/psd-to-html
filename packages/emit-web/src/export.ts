@@ -152,6 +152,13 @@ export interface ExportOptions {
    * written to code/<id>.html and embedded as iframes, so sketches run in the export.
    */
   codePages?: Record<string, string>;
+  /**
+   * Images already encoded in another format (asset id → bytes and extension), e.g. WebP or AVIF from
+   * the browser. Missing assets are written as PNG. Masks stay PNG (they're embedded in masks.css).
+   */
+  encodedAssets?: Record<string, { data: Uint8Array; ext: string }>;
+  /** Embedded fonts: fonts.css's @font-face rules (URLs relative to css/) and the files they load. */
+  fonts?: { css: string; files: Record<string, Uint8Array> };
 }
 
 /**
@@ -174,7 +181,7 @@ export interface ExportOptions {
  *   reference/report.html           conversion report (human-readable)
  */
 export function exportProject(doc: CompositionDocument, opts: ExportOptions = {}): ExportedProject {
-  const assetPaths = planAssetPaths(doc);
+  const assetPaths = planAssetPaths(doc, opts.encodedAssets);
   // PNG encoding dominates export time; encode each asset once (files + embedded masks share it).
   const pngCache = new Map<string, Uint8Array>();
   const png = (id: string, asset: ImageAsset) => {
@@ -210,7 +217,10 @@ ${result.maskCss}`,
     );
   }
   files.set('css/reset.css', RESET_CSS);
-  files.set('css/fonts.css', fontsCss(result, opts.page?.googleFonts !== false));
+  if (opts.fonts) {
+    files.set('css/fonts.css', `/* fonts.css — web fonts, embedded (subset to the characters used) */\n\n${opts.fonts.css}`);
+    for (const [path, bytes] of Object.entries(opts.fonts.files)) files.set(path, bytes);
+  } else files.set('css/fonts.css', fontsCss(result, opts.page?.googleFonts !== false));
   files.set('css/tokens.css', tokensCss(doc, result));
   files.set('css/composition.css', `/*\n * composition.css — generated from ${doc.sources.psd?.fileName ?? doc.name}\n * One rule per Photoshop layer, in stacking order (bottom → top).\n * Each comment shows: layer path · layer type · conversion category.\n */\n\n${result.css}`);
   files.set('js/fit.js', FIT_JS);
@@ -219,7 +229,7 @@ ${result.maskCss}`,
   for (const id of result.usedAssets) {
     const asset = doc.assets[id];
     if (!asset || asset.kind === 'font') continue;
-    files.set(assetPaths[id]!, png(id, asset));
+    files.set(assetPaths[id]!, opts.encodedAssets?.[id]?.data ?? png(id, asset));
   }
 
   const layers = layerTable(doc, result, assetPaths);
@@ -237,22 +247,64 @@ ${result.maskCss}`,
   return { files, result, assetPaths };
 }
 
+// ---------------------------------------------------------------------------
+// Single-file export
+// ---------------------------------------------------------------------------
+
+export interface SingleFileOptions {
+  title?: string;
+  /** see ExportOptions.encodedAssets; with mime types for the data URIs */
+  encodedAssets?: Record<string, { data: Uint8Array; ext: string }>;
+  /** code layer id → standalone page (embedded with srcdoc) */
+  codePages?: Record<string, string>;
+  /** @font-face rules with data: URIs (embedded fonts); without them Google Fonts are linked */
+  fontCss?: string;
+}
+
+const MIME: Record<string, string> = { png: 'image/png', webp: 'image/webp', avif: 'image/avif', jpg: 'image/jpeg', jpeg: 'image/jpeg' };
+
+/**
+ * The whole composition as one HTML file: CSS inline, images and masks as data URIs, sketches
+ * embedded with srcdoc, fonts embedded when given. Opens from anywhere, offline (apart from linked
+ * Google Fonts when fonts aren't embedded).
+ */
+export function singleFileHtml(doc: CompositionDocument, opts: SingleFileOptions = {}): string {
+  const cache = new Map<string, string>();
+  const dataUri = (id: string, asset: ImageAsset) => {
+    let uri = cache.get(id);
+    if (!uri) {
+      const enc = opts.encodedAssets?.[id];
+      const bytes = enc?.data ?? encodeAssetPng(asset);
+      cache.set(id, (uri = `data:${(enc && MIME[enc.ext]) || 'image/png'};base64,${toBase64(bytes)}`));
+    }
+    return uri;
+  };
+  const result = emitDocument(doc, {
+    dataAttributes: false,
+    assetUrl: (id, asset) => (asset.kind === 'font' ? '' : dataUri(id, asset as ImageAsset)),
+    maskAssetUrl: (id, asset) => dataUri(id, asset as ImageAsset),
+    codeFrameSrcdoc: (id) => opts.codePages?.[id],
+  });
+  const head = [opts.fontCss ? `<style>\n${opts.fontCss}\n</style>` : '', `<script>\n${FIT_JS}</script>`].filter(Boolean).join('\n  ');
+  return htmlPage(result, { title: opts.title ?? doc.name, inlineCss: true, googleFonts: !opts.fontCss, head });
+}
+
 /** Assigns readable paths that mirror the Photoshop group structure. */
-function planAssetPaths(doc: CompositionDocument): Record<string, string> {
+function planAssetPaths(doc: CompositionDocument, encoded?: Record<string, { ext: string }>): Record<string, string> {
   const paths: Record<string, string> = {};
   const registries = new Map<string, SlugRegistry>();
-  const take = (folder: string, name: string) => {
+  const take = (folder: string, name: string, id?: string) => {
     let reg = registries.get(folder);
     if (!reg) registries.set(folder, (reg = new SlugRegistry()));
-    return `${folder}/${reg.take(name)}.png`;
+    return `${folder}/${reg.take(name)}.${(id && encoded?.[id]?.ext) || 'png'}`;
   };
 
   const visit = (node: Node, groups: string[]) => {
     const dir = groups.length ? `/${groups.join('/')}` : '';
-    if (node.type === 'image') paths[node.assetId] ??= take(`assets/images${dir}`, node.name);
+    if (node.type === 'image') paths[node.assetId] ??= take(`assets/images${dir}`, node.name, node.assetId);
     if (node.mask?.type === 'raster') paths[node.mask.assetId] ??= take(`assets/masks${dir}`, node.name);
     const render = node.meta?.renderAssetId;
-    if (typeof render === 'string') paths[render] ??= take(`assets/fallbacks${dir}`, node.name);
+    if (typeof render === 'string') paths[render] ??= take(`assets/fallbacks${dir}`, node.name, render);
     if (isContainer(node)) {
       const next = node.type === 'group' ? [...groups, slugify(node.name)] : groups;
       for (const c of node.children) visit(doc.nodes[c]!, next);
@@ -261,7 +313,7 @@ function planAssetPaths(doc: CompositionDocument): Record<string, string> {
   visit(doc.nodes[doc.root]!, []);
   paths.composite = 'reference/photoshop-composite.png';
   for (const [id, asset] of Object.entries(doc.assets)) {
-    if (!paths[id] && asset.kind !== 'font') paths[id] = take('assets/other', id);
+    if (!paths[id] && asset.kind !== 'font') paths[id] = take('assets/other', id, id);
   }
   return paths;
 }

@@ -57,7 +57,9 @@ export type HostMessage =
   | { type: 'seek'; frame: number }
   | { type: 'clock'; clock: ClockSettings }
   /** a button parameter was pressed: psdc.on(name, …) listeners run */
-  | { type: 'trigger'; name: string };
+  | { type: 'trigger'; name: string }
+  /** capture the sketch's current frame (a still for exports and thumbnails) */
+  | { type: 'capture' };
 
 export interface FrameStats {
   /** frames per second over the last window */
@@ -92,7 +94,9 @@ export type RuntimeMessage =
   /** the sketch's clock: sent ~10×/s while it changes, and after every transport action */
   | { type: 'time'; time: SketchTime }
   /** the sketch declared its parameters (psdc.params) */
-  | { type: 'params'; schema: ParamSchema };
+  | { type: 'params'; schema: ParamSchema }
+  /** the captured frame as a PNG data URL (undefined: nothing to capture) */
+  | { type: 'capture'; image?: string; width: number; height: number };
 
 export interface SketchTime {
   /** frames since the start (wraps with a looping duration) */

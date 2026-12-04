@@ -89,7 +89,15 @@ async function inlineModules(code: string, read: LibraryReader): Promise<{ code:
 }
 
 /** Builds the standalone page for one code layer. */
-export async function exportSketchPage(node: Pick<CodeNode, 'name' | 'runtime' | 'code' | 'props' | 'pixelRatio'>, read: LibraryReader): Promise<SketchExport> {
+/**
+ * A standalone page for one code layer. `poster` (an image URL, e.g. the layer's still frame as a
+ * data URL) shows until the sketch has drawn its first frame.
+ */
+export async function exportSketchPage(
+  node: Pick<CodeNode, 'name' | 'runtime' | 'code' | 'props' | 'pixelRatio' | 'clock'>,
+  read: LibraryReader,
+  opts: { poster?: string } = {},
+): Promise<SketchExport> {
   const runtime = (node.runtime === 'r3f' ? 'three' : node.runtime) as SketchRuntime;
   const msg: RunMessage = {
     type: 'run',
@@ -99,6 +107,7 @@ export async function exportSketchPage(node: Pick<CodeNode, 'name' | 'runtime' |
     pixelRatio: node.pixelRatio ?? 2,
     libs: { three: '', threeAddons: '', p5: '' },
     standalone: true,
+    clock: node.clock,
   };
   let modules: string[] = [];
   let external: string[] = [];
@@ -127,6 +136,7 @@ export async function exportSketchPage(node: Pick<CodeNode, 'name' | 'runtime' |
   html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
   body > canvas, body > main > canvas { display: block; }
   canvas { touch-action: none; }
+  #psdc-poster { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
 </style>
 <script>(${runtimeBootstrap.toString()})();</script>
 <script type="application/json" id="psdc-sketch">${json}</script>
@@ -136,7 +146,7 @@ export async function exportSketchPage(node: Pick<CodeNode, 'name' | 'runtime' |
   });
 </script>
 </head>
-<body></body>
+<body>${opts.poster ? `<img id="psdc-poster" alt="" src="${opts.poster.replace(/"/g, '&quot;')}">` : ''}</body>
 </html>
 `;
   return { html, modules, external };

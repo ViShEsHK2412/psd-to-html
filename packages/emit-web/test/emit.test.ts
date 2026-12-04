@@ -207,3 +207,28 @@ describe('multiple fills', () => {
     expect(out.html).toContain('fill="url(#path-fill-2)"');
   });
 });
+
+describe('export options (Phase 7)', () => {
+  it('writes pre-encoded images under their own extension, and embedded fonts', async () => {
+    const { appendChild, createDocument, nodeDefaults } = await import('@psdc/model');
+    const { exportProject, singleFileHtml } = await import('../src/index.ts');
+    const doc = createDocument({ name: 'Export', width: 20, height: 10 });
+    doc.assets.pic = { kind: 'image', path: 'assets/images/pic.png', mime: 'image/png', width: 1, height: 1, rgba: new Uint8ClampedArray([255, 0, 0, 255]) };
+    appendChild(doc, doc.root, { ...nodeDefaults(), id: 'pic', name: 'Photo', parent: null, type: 'image', assetId: 'pic', width: 1, height: 1 });
+    const webp = new Uint8Array([82, 73, 70, 70]);
+    const out = exportProject(doc, { encodedAssets: { pic: { data: webp, ext: 'webp' } }, fonts: { css: '@font-face { font-family: "X"; src: url("../assets/fonts/x.woff2"); }', files: { 'assets/fonts/x.woff2': new Uint8Array([1]) } } });
+    expect(out.files.get('assets/images/photo.webp')).toBe(webp);
+    expect(out.files.get('index.html') as string).toContain('assets/images/photo.webp');
+    expect(out.files.get('css/fonts.css') as string).toContain('url("../assets/fonts/x.woff2")');
+    expect(out.files.get('assets/fonts/x.woff2')).toBeTruthy();
+
+    // single file: everything inline, sketches through srcdoc
+    appendChild(doc, doc.root, { ...nodeDefaults(), id: 'sk', name: 'Sketch', parent: null, type: 'code', runtime: 'canvas', entry: 'sk.js', code: '', props: {}, width: 5, height: 5 } as never);
+    const html = singleFileHtml(doc, { encodedAssets: { pic: { data: webp, ext: 'webp' } }, codePages: { sk: '<p class="x">"hi"</p>' }, fontCss: '@font-face{}' });
+    expect(html).toContain('src="data:image/webp;base64,UklGRg=="');
+    expect(html).toContain('srcdoc="&lt;p class=&quot;x&quot;&gt;&quot;hi&quot;&lt;/p&gt;"');
+    expect(html).toContain('sandbox="allow-scripts"');
+    expect(html).not.toContain('fonts.googleapis.com');
+    expect(html).toContain('@font-face{}');
+  });
+});

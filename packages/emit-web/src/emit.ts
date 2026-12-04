@@ -60,6 +60,8 @@ export interface EmitOptions {
    * Without it (or when it returns undefined) a code layer is an empty placeholder element.
    */
   codeFrameUrl?: (nodeId: string) => string | undefined;
+  /** A code layer's page as markup, embedded with srcdoc (single-file exports); wins over codeFrameUrl. */
+  codeFrameSrcdoc?: (nodeId: string) => string | undefined;
 }
 
 /** Typical ascender/descender for Latin text faces; replaced by real metrics once fonts are resolved. */
@@ -105,7 +107,7 @@ class Emitter {
   private maskRules: string[] = [];
   private used = new Set<string>();
   private fonts = new Map<string, Set<string>>();
-  private readonly opts: Required<Omit<EmitOptions, 'fontMetrics' | 'maskAssetUrl' | 'codeFrameUrl'>> & Pick<EmitOptions, 'fontMetrics' | 'maskAssetUrl' | 'codeFrameUrl'>;
+  private readonly opts: Required<Omit<EmitOptions, 'fontMetrics' | 'maskAssetUrl' | 'codeFrameUrl' | 'codeFrameSrcdoc'>> & Pick<EmitOptions, 'fontMetrics' | 'maskAssetUrl' | 'codeFrameUrl' | 'codeFrameSrcdoc'>;
 
   private readonly doc: CompositionDocument;
 
@@ -121,6 +123,7 @@ class Emitter {
       maskAssetUrl: options.maskAssetUrl,
       fontMetrics: options.fontMetrics,
       codeFrameUrl: options.codeFrameUrl,
+      codeFrameSrcdoc: options.codeFrameSrcdoc,
     };
   }
 
@@ -294,8 +297,13 @@ class Emitter {
       }
       case 'code': {
         decls.push(...this.box(node));
-        const src = this.opts.codeFrameUrl?.(node.id);
-        if (src) {
+        const srcdoc = this.opts.codeFrameSrcdoc?.(node.id);
+        const src = srcdoc === undefined ? this.opts.codeFrameUrl?.(node.id) : undefined;
+        if (srcdoc !== undefined) {
+          decls.push(['border', '0'], ['display', 'block']);
+          // srcdoc + sandbox without allow-same-origin: the sketch still runs in an opaque origin
+          markup = `${indent}<iframe class="${cls}"${this.attrs(node)} srcdoc="${escapeHtml(srcdoc)}" title="${escapeHtml(node.name)}" sandbox="allow-scripts"></iframe>`;
+        } else if (src) {
           decls.push(['border', '0'], ['display', 'block']);
           markup = `${indent}<iframe class="${cls}"${this.attrs(node)} src="${escapeHtml(src)}" title="${escapeHtml(node.name)}" sandbox="allow-scripts"></iframe>`;
         } else markup = `${indent}<div class="${cls}"${this.attrs(node)} data-code="${escapeHtml(node.runtime)}:${escapeHtml(node.entry)}"></div>`;

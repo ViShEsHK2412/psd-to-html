@@ -120,6 +120,26 @@ export function runtimeBootstrap() {
     pumpPending = true;
     nativeRaf(pump);
   };
+  var captureWanted = false;
+  var firstFrameDone = false;
+  /** The sketch's picture: its largest canvas (WebGL is read right after drawing, so it isn't blank). */
+  var capture = function () {
+    captureWanted = false;
+    var best = null;
+    var all = document.querySelectorAll('canvas');
+    for (var i = 0; i < all.length; i++) if (!best || all[i].width * all[i].height > best.width * best.height) best = all[i];
+    var out = { type: 'capture', width: 0, height: 0 };
+    if (best && best.width && best.height) {
+      try {
+        out.image = best.toDataURL('image/png');
+        out.width = best.width;
+        out.height = best.height;
+      } catch (e) {
+        /* tainted canvas */
+      }
+    }
+    send(out);
+  };
   var runFrame = function () {
     var list = callbacks;
     callbacks = new Map();
@@ -135,6 +155,13 @@ export function runtimeBootstrap() {
           });
       }
     });
+    if (!firstFrameDone) {
+      // exported pages show a still until the sketch has drawn
+      firstFrameDone = true;
+      var poster = document.getElementById('psdc-poster');
+      if (poster) setTimeout(function () { poster.remove(); }, 0);
+    }
+    if (captureWanted) capture();
   };
   var sendTime;
   var atEnd = function () {
@@ -718,6 +745,10 @@ export function runtimeBootstrap() {
       clock = { mode: msg.clock.mode === 'fixed' ? 'fixed' : 'realtime', fps: msg.clock.fps > 0 ? msg.clock.fps : 60, duration: msg.clock.duration > 0 ? msg.clock.duration : 0, loop: !!msg.clock.loop };
       acc = 0;
       sendTime();
+    } else if (msg.type === 'capture') {
+      // the next frame, right after it draws; at once when no frame is coming (stopped, hidden, static)
+      captureWanted = true;
+      if (halted() || !callbacks.size) capture();
     } else if (msg.type === 'trigger') {
       (triggers[msg.name] || []).forEach(function (cb) {
         try {

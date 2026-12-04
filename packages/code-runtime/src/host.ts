@@ -84,6 +84,7 @@ export class PreviewHost {
   /** a run that seeks before showing: where it starts, and the previous frame kept on screen until then */
   private startFrame = 0;
   private previous: HTMLIFrameElement | undefined;
+  private captureWaiters: ((v: { image: string; width: number; height: number } | undefined) => void)[] = [];
 
   constructor(opts: PreviewHostOptions) {
     this.opts = opts;
@@ -158,6 +159,21 @@ export class PreviewHost {
   setClock(clock: ClockSettings): void {
     if (this.spec) this.spec = { ...this.spec, clock };
     this.post({ type: 'clock', clock });
+  }
+
+  /** The sketch's current frame as a PNG data URL (undefined when it has nothing to show). */
+  capture(timeoutMs = 2000): Promise<{ image: string; width: number; height: number } | undefined> {
+    if (!this.frame) return Promise.resolve(undefined);
+    return new Promise((resolve) => {
+      const done = (v: { image: string; width: number; height: number } | undefined) => {
+        clearTimeout(timer);
+        this.captureWaiters = this.captureWaiters.filter((w) => w !== done);
+        resolve(v);
+      };
+      const timer = setTimeout(() => done(undefined), timeoutMs);
+      this.captureWaiters.push(done);
+      this.post({ type: 'capture' });
+    });
   }
 
   /** Presses a button parameter. */
@@ -342,6 +358,9 @@ export class PreviewHost {
         break;
       case 'params':
         this.opts.onParams?.(msg.schema);
+        break;
+      case 'capture':
+        for (const w of [...this.captureWaiters]) w(msg.image ? { image: msg.image, width: msg.width, height: msg.height } : undefined);
         break;
     }
   };
