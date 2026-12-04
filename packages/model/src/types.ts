@@ -392,6 +392,10 @@ export interface CodeNode extends NodeBase {
   entry: string;
   /** the sketch source (JavaScript module; GLSL fragment shader for `glsl`) */
   code: string;
+  /** the main file's language (default JavaScript); TS/JSX compile in the browser (Phase 6) */
+  language?: SketchLanguage;
+  /** more files the sketch imports with relative paths, by file name (e.g. "utils.js", "lib/noise.ts") */
+  files?: Record<string, string>;
   /** values the sketch reads as `props` (tweakable without editing code) */
   props: Record<string, unknown>;
   /** device-pixel-ratio cap for the sketch's canvas (default 2) */
@@ -431,6 +435,8 @@ export interface ClockSettings {
 }
 
 export const DEFAULT_CLOCK: ClockSettings = { mode: 'realtime', fps: 60, duration: 0, loop: false };
+
+export type SketchLanguage = 'js' | 'ts' | 'jsx' | 'tsx';
 
 export type Node = StageNode | GroupNode | ImageNode | ShapeNode | TextNode | AdjustmentNode | CodeNode;
 export type NodeType = Node['type'];

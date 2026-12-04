@@ -15,6 +15,7 @@
  */
 import type { CodeNode } from '@psdc/model';
 import { runtimeBootstrap } from './bootstrap.ts';
+import { compileSketch, FILE_PREFIX } from './compile.ts';
 import type { RunMessage, SketchRuntime } from './protocol.ts';
 import { LIBRARIES, vendorFile } from './libraries.ts';
 
@@ -94,7 +95,7 @@ async function inlineModules(code: string, read: LibraryReader): Promise<{ code:
  * data URL) shows until the sketch has drawn its first frame.
  */
 export async function exportSketchPage(
-  node: Pick<CodeNode, 'name' | 'runtime' | 'code' | 'props' | 'pixelRatio' | 'clock'>,
+  node: Pick<CodeNode, 'name' | 'runtime' | 'code' | 'props' | 'pixelRatio' | 'clock' | 'language' | 'files'>,
   read: LibraryReader,
   opts: { poster?: string } = {},
 ): Promise<SketchExport> {
@@ -109,6 +110,10 @@ export async function exportSketchPage(
     standalone: true,
     clock: node.clock,
   };
+  // TS / JSX → JavaScript; extra files only for module sketches (p5 and q5 load one classic script)
+  const classic = runtime === 'p5' || runtime === 'q5';
+  const compiled = runtime === 'glsl' ? { code: node.code, files: {} } : compileSketch({ code: node.code, language: node.language, files: classic ? undefined : node.files });
+  msg.code = compiled.code;
   let modules: string[] = [];
   let external: string[] = [];
   if (runtime === 'p5' || runtime === 'q5') {
@@ -118,11 +123,21 @@ export async function exportSketchPage(
     msg.libs[runtime] = `data:text/javascript;base64,${base64(src)}`;
     modules = [path];
   } else if (runtime !== 'glsl') {
-    const inlined = await inlineModules(node.code, read);
+    const inlined = await inlineModules(compiled.code, read);
     msg.code = inlined.code;
     msg.importMap = inlined.importMap;
     modules = inlined.modules;
     external = inlined.external;
+    const files: Record<string, string> = {};
+    for (const [spec, src] of Object.entries(compiled.files)) {
+      const one = await inlineModules(src, read);
+      Object.assign(msg.importMap, one.importMap);
+      modules.push(...one.modules.filter((m) => !modules.includes(m)));
+      external.push(...one.external);
+      files[spec] = `data:text/javascript;base64,${base64(one.code)}`;
+    }
+    if (Object.keys(files).length) msg.files = files;
+    external = [...new Set(external.filter((e) => !e.startsWith(FILE_PREFIX)))];
   }
   // JSON inside <script>: "<" escaped so the code can never close the element.
   const json = JSON.stringify(msg).replace(/</g, '\\u003c');

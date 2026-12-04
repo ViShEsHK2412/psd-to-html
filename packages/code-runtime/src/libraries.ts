@@ -24,6 +24,11 @@ export interface LibraryInfo {
   entry?: string;
   /** a classic (non-module) script that defines globals, e.g. q5's global mode */
   classic?: boolean;
+  /**
+   * Libraries that must share one instance are bundled together (`<group>-stack.js`), and each
+   * specifier is a small module re-exporting its part: React, React DOM and React Three Fiber.
+   */
+  group?: string;
 }
 
 export const LIBRARIES: LibraryInfo[] = [
@@ -44,7 +49,14 @@ export const LIBRARIES: LibraryInfo[] = [
   { specifier: 'gsap', pkg: 'gsap', label: 'GSAP', kind: 'animation', docs: 'https://gsap.com/docs/v3/' },
   { specifier: 'animejs', pkg: 'animejs', label: 'Anime.js', kind: 'animation', docs: 'https://animejs.com/documentation/' },
   { specifier: 'simplex-noise', pkg: 'simplex-noise', label: 'simplex-noise', kind: 'utility', docs: 'https://github.com/jwagner/simplex-noise.js' },
+  { specifier: 'react', pkg: 'react', label: 'React', kind: 'utility', docs: 'https://react.dev/reference/react', group: 'react' },
+  { specifier: 'react/jsx-runtime', pkg: 'react', label: 'React JSX runtime', kind: 'utility', docs: 'https://react.dev/', group: 'react' },
+  { specifier: 'react-dom/client', pkg: 'react-dom', label: 'React DOM', kind: 'utility', docs: 'https://react.dev/reference/react-dom/client', group: 'react' },
+  { specifier: '@react-three/fiber', pkg: '@react-three/fiber', label: 'React Three Fiber', kind: '3d', docs: 'https://r3f.docs.pmnd.rs/', group: 'react' },
 ];
+
+/** File name of a group's shared bundle. */
+export const groupFile = (group: string) => `${group}-stack.js`;
 
 /** File name of a library's bundle (`vendor/<file>`). */
 export const vendorFile = (specifier: string) => `${specifier.replace(/^@/, '').replace(/[^a-zA-Z0-9.-]+/g, '_')}.js`;

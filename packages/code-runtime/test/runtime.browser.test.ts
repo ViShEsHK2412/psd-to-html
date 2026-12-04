@@ -13,7 +13,8 @@ import { dirname, join, resolve } from 'node:path';
 import type { Browser, Page } from 'playwright-core';
 import { launchBrowser } from '@psdc/fidelity';
 import { guardLoops, LIBRARIES, previewPage, PREVIEW_HEADERS, TEMPLATES, vendorFile } from '../src/index.ts';
-import { vendorLibrary } from '../src/vendor.node.ts';
+import { vendorAsset } from '../src/vendor.node.ts';
+import { compileSketch } from '../src/compile.ts';
 import { tmpdir } from 'node:os';
 const vendorDir = join(tmpdir(), 'psdc-vendor-cache');
 
@@ -85,9 +86,7 @@ function serve(req: import('node:http').IncomingMessage, res: import('node:http'
   if (p === '/lib/p5/p5.min.js') return lib(join(p5Dir, 'lib'), 'p5.min.js');
   if (p === '/lib/q5/q5.js') return lib(pkgRoot('q5'), 'q5.js');
   if (p.startsWith('/vendor/')) {
-    const l = LIBRARIES.find((x) => vendorFile(x.specifier) === p.slice('/vendor/'.length));
-    if (!l) return res.writeHead(404).end();
-    vendorLibrary(l.specifier, vendorDir)
+    vendorAsset(p.slice('/vendor/'.length), vendorDir)
       .then((file) => send(readFileSync(file), 'text/javascript', PREVIEW_HEADERS))
       .catch(() => res.writeHead(500).end());
     return;
@@ -259,7 +258,7 @@ requestAnimationFrame(function f(){ requestAnimationFrame(f); });` });
       for (const size of [[64, 48], [400, 300]] as const) {
         await resetLog();
         await page.evaluate(([w, h]) => (window as unknown as { resizeHost(w: number, h: number): void }).resizeHost(w, h), size);
-        await run({ runtime: rt, code: TEMPLATES[rt].code, props: TEMPLATES[rt].props });
+        await run({ runtime: rt, code: compileSketch({ code: TEMPLATES[rt].code, language: TEMPLATES[rt].language }).code, props: TEMPLATES[rt].props });
         await wait(2000);
         expect((await log()).errors, `${rt} at ${size.join('×')}`).toEqual([]);
       }
@@ -481,4 +480,33 @@ void main() { fragColor = vec4(u_tint * u_speed * 0.1 + vec3(u_offset, 0.0), u_i
     expect(await until(async () => (await log()).stats.some((s) => s.frames > 5))).toBe(true);
     expect((await log()).errors).toEqual([]);
   }, 30_000);
+});
+
+describe('TypeScript, JSX, several files and React Three Fiber (Phase 6)', () => {
+  it('runs a TypeScript sketch split across files, with errors on the right line', async () => {
+    if (!browser) return;
+    await resetLog();
+    const c = compileSketch({
+      code: `import { greet } from './lib/greet';\nimport type { Point } from './types.ts';\nconst p: Point = { x: 1, y: 2 };\nconsole.log(greet('files') + ' ' + (p.x + p.y));\nrequestAnimationFrame(function f() { requestAnimationFrame(f); });`,
+      language: 'ts',
+      files: { 'lib/greet.ts': `import { exclaim } from '../util.js';\nexport const greet = (who: string): string => exclaim('hello ' + who);`, 'util.js': "export const exclaim = (s) => s + '!';", 'types.ts': 'export interface Point { x: number; y: number }' },
+    });
+    await page.evaluate((s) => (window as unknown as { host: { run(s: object): void } }).host.run(s), { runtime: 'canvas', code: c.code, files: c.files });
+    expect(await until(async () => (await log()).console.some((m) => m.text === 'hello files! 3'))).toBe(true);
+    expect((await log()).errors).toEqual([]);
+
+    await resetLog();
+    const bad = compileSketch({ code: 'const a: number = 1;\nconst b: string = "x";\nnull.boom();\n', language: 'ts' });
+    await run({ runtime: 'canvas', code: bad.code });
+    expect(await until(async () => (await log()).errors.length > 0)).toBe(true);
+    expect((await log()).errors[0]).toMatchObject({ line: 3, kind: 'runtime' });
+  }, 30_000);
+
+  it('runs the React Three Fiber starter (JSX, one shared React)', async () => {
+    if (!browser) return;
+    await resetLog();
+    await run({ runtime: 'r3f', code: compileSketch({ code: TEMPLATES.r3f.code, language: 'jsx' }).code, props: TEMPLATES.r3f.props });
+    expect(await until(async () => (await log()).stats.some((s) => s.frames > 10 && s.contexts === 1), 15_000)).toBe(true);
+    expect((await log()).errors).toEqual([]);
+  }, 40_000);
 });

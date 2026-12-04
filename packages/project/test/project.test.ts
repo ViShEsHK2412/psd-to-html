@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -248,5 +248,36 @@ describe('project files (Phase 8.5)', () => {
     expect(s.emptyTrash()).toBe(1);
     expect(s.trashed()).toEqual([]);
     expect(() => s.restore('../x')).toThrow('Invalid trash id');
+  });
+});
+
+describe('multi-file and TypeScript sketches on disk (Phase 6)', () => {
+  let root: string;
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+  it('writes extra files in a folder, by language, and reports edits to them', async () => {
+    const s = new ProjectStore((root = mkdtempSync(join(tmpdir(), 'psdc-multi-'))));
+    const { id } = s.create({ name: 'Multi', kind: 'sketch', width: 10, height: 10 });
+    const doc = blankDocument({ name: 'M', width: 10, height: 10, background: 'transparent' });
+    appendChild(doc, doc.root, { ...nodeDefaults(), id: 'a', name: 'Waves', parent: 'stage', type: 'code', runtime: 'canvas', entry: 'waves.js', language: 'ts', code: 'main', files: { 'lib/noise.ts': 'noise', 'util.js': 'util' }, props: {} } as never);
+    s.writeDocument(id, JSON.stringify(packDocument(doc, new WeakMap()).file));
+    const dir = join(root, id, 'sketches');
+    expect(readFileSync(join(dir, 'waves.ts'), 'utf8')).toBe('main');
+    expect(readFileSync(join(dir, 'waves', 'lib', 'noise.ts'), 'utf8')).toBe('noise');
+    expect(s.sketches(id).map((f) => [f.file, f.part ?? null])).toEqual([['waves.ts', null], ['waves/lib/noise.ts', 'lib/noise.ts'], ['waves/util.js', 'util.js']]);
+    const seen: { part?: string; code: string }[] = [];
+    const stop = s.watchSketches(id, (c) => seen.push(c));
+    try {
+      writeFileSync(join(dir, 'waves', 'lib', 'noise.ts'), 'noise v2');
+      const end = Date.now() + 3000;
+      while (!seen.length && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
+      expect(seen).toEqual([{ nodeId: 'a', file: 'waves/lib/noise.ts', code: 'noise v2', part: 'lib/noise.ts' }]);
+    } finally {
+      stop();
+    }
+    // removing a file from the layer removes it from disk
+    (doc.nodes.a as { files?: Record<string, string> }).files = { 'util.js': 'util' };
+    s.writeDocument(id, JSON.stringify(packDocument(doc, new WeakMap()).file));
+    expect(existsSync(join(dir, 'waves', 'lib', 'noise.ts'))).toBe(false);
+    expect(existsSync(join(dir, 'waves', 'util.js'))).toBe(true);
   });
 });

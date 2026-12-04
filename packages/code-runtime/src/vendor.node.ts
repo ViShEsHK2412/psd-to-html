@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { build } from 'rolldown';
-import { LIBRARIES, vendorFile, type LibraryInfo } from './libraries.ts';
+import { groupFile, LIBRARIES, vendorFile, type LibraryInfo } from './libraries.ts';
 
 const pending = new Map<string, Promise<string>>();
 
@@ -19,8 +19,70 @@ export function vendorLibrary(specifier: string, cacheDir: string, from: string 
   if (!lib) return Promise.reject(new Error(`Unknown library: ${specifier}`));
   const out = join(cacheDir, vendorFile(specifier));
   const key = out;
-  if (!pending.has(key)) pending.set(key, bundle(lib, out, from).finally(() => pending.delete(key)));
+  if (!pending.has(key)) pending.set(key, (lib.group ? groupMember(lib, out, cacheDir, from) : bundle(lib, out, from)).finally(() => pending.delete(key)));
   return pending.get(key)!;
+}
+
+/** A vendor file by name: a library's bundle, or a group's shared bundle (`react-stack.js`). */
+export function vendorAsset(file: string, cacheDir: string, from: string = process.cwd()): Promise<string> {
+  const lib = LIBRARIES.find((l) => vendorFile(l.specifier) === file);
+  if (lib) return vendorLibrary(lib.specifier, cacheDir, from);
+  const group = [...new Set(LIBRARIES.map((l) => l.group).filter(Boolean))].find((g) => groupFile(g!) === file);
+  if (group) return groupBundle(group, cacheDir, from);
+  return Promise.reject(new Error(`Unknown vendor file: ${file}`));
+}
+
+/**
+ * One bundle for a group (one React for React DOM and Fiber), exporting each member's namespace:
+ * `export const __ns = { react: …, 'react-dom/client': … }`.
+ */
+function groupBundle(group: string, cacheDir: string, from: string): Promise<string> {
+  const out = join(cacheDir, groupFile(group));
+  if (!pending.has(out)) {
+    const run = (async () => {
+      const members = LIBRARIES.filter((l) => l.group === group);
+      const require = createRequire(join(from, 'noop.js'));
+      const version = members.map((m) => `${m.pkg}@${JSON.parse(readFileSync(join(packageRoot(require, m.pkg), 'package.json'), 'utf8')).version}`).join(' ');
+      const stamp = `${out}.version`;
+      if (existsSync(out) && existsSync(stamp) && readFileSync(stamp, 'utf8') === version && statSync(out).size > 0) return out;
+      mkdirSync(dirname(out), { recursive: true });
+      const entry =
+        members.map((m, i) => `import * as m${i} from ${JSON.stringify(m.specifier)};`).join('\n') +
+        `\nexport const __ns = { ${members.map((m, i) => `${JSON.stringify(m.specifier)}: m${i}`).join(', ')} };\n`;
+      await build({
+        input: { entry: '\0psdc-group' },
+        cwd: from,
+        platform: 'browser',
+        external: [/^three($|\/)/],
+        plugins: [{ name: 'psdc-group', resolveId: (id: string) => (id === '\0psdc-group' ? id : null), load: (id: string) => (id === '\0psdc-group' ? entry : null) }],
+        output: { file: out, format: 'esm', minify: true, codeSplitting: false },
+        logLevel: 'silent',
+        transform: { define: { 'process.env.NODE_ENV': '"production"', global: 'globalThis' } },
+      } as never);
+      const { writeFileSync } = await import('node:fs');
+      writeFileSync(stamp, version);
+      return out;
+    })().finally(() => pending.delete(out));
+    pending.set(out, run);
+  }
+  return pending.get(out)!;
+}
+
+const IDENT = /^[A-Za-z_$][\w$]*$/;
+
+/** A member of a group: re-exports its part of the shared bundle under its real export names. */
+async function groupMember(lib: LibraryInfo, out: string, cacheDir: string, from: string): Promise<string> {
+  await groupBundle(lib.group!, cacheDir, from);
+  const require = createRequire(join(from, 'noop.js'));
+  const { pathToFileURL } = await import('node:url');
+  const mod = (await import(pathToFileURL(require.resolve(lib.specifier)).href)) as Record<string, unknown>;
+  const names = Object.keys(mod).filter((k) => k !== 'default' && k !== '__esModule' && IDENT.test(k));
+  const { writeFileSync } = await import('node:fs');
+  writeFileSync(
+    out,
+    `import { __ns } from './${groupFile(lib.group!)}';\nconst m = __ns[${JSON.stringify(lib.specifier)}];\nexport default (m.default ?? m);\nexport const { ${names.join(', ')} } = m;\n`,
+  );
+  return out;
 }
 
 async function bundle(lib: LibraryInfo, out: string, from: string): Promise<string> {

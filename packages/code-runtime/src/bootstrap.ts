@@ -707,7 +707,13 @@ export function runtimeBootstrap() {
     // Module sketches (three, canvas, html): bare imports resolve through an import map.
     var map = document.createElement('script');
     map.type = 'importmap';
-    map.textContent = JSON.stringify({ imports: msg.importMap || { three: msg.libs.three, 'three/addons/': msg.libs.threeAddons } });
+    var imports = msg.importMap || { three: msg.libs.three, 'three/addons/': msg.libs.threeAddons };
+    // a multi-file sketch's other files: each its own module, by specifier
+    if (msg.files) {
+      imports = Object.assign({}, imports);
+      for (var spec in msg.files) imports[spec] = /^data:/.test(msg.files[spec]) ? msg.files[spec] : blobUrl(msg.files[spec], 'text/javascript');
+    }
+    map.textContent = JSON.stringify({ imports: imports });
     document.head.appendChild(map);
     userUrl = blobUrl(msg.code, 'text/javascript');
     var s = document.createElement('script');

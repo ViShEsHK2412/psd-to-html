@@ -34,6 +34,8 @@ export interface SketchSpec {
   clock?: ClockSettings;
   /** start with the transport stopped (time stands still until play or step) */
   stopped?: boolean;
+  /** extra modules of a multi-file sketch (specifier → compiled code) */
+  files?: Record<string, string>;
 }
 
 export interface PreviewHostOptions {
@@ -63,6 +65,14 @@ export interface PreviewHostOptions {
   /** the sketch declared its parameters (psdc.params, or GLSL uniform comments) */
   onParams?: (schema: ParamSchema) => void;
 }
+
+const safe = <T,>(fn: () => T, fallback: T): T => {
+  try {
+    return fn();
+  } catch {
+    return fallback;
+  }
+};
 
 export class PreviewHost {
   private opts: PreviewHostOptions;
@@ -332,6 +342,7 @@ export class PreviewHost {
           importMap: importMapFor(this.opts.libs),
           paused: this.shouldPause,
           clock: this.spec.clock,
+          files: this.spec.files && Object.fromEntries(Object.entries(this.spec.files).map(([k, v]) => [k, this.opts.transform ? safe(() => this.opts.transform!(v, this.spec!.runtime), v) : v])),
           startFrame: this.startFrame || undefined,
           stopped: this.stopped || undefined,
         });

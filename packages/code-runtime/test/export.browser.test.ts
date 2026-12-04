@@ -13,7 +13,7 @@ import { launchBrowser } from '@psdc/fidelity';
 import { exportProject } from '@psdc/emit-web';
 import { appendChild, createDocument, nodeDefaults, type CodeNode, type CodeRuntime } from '@psdc/model';
 import { exportSketchPage, LIBRARIES, resolveSpecifier, TEMPLATES, vendorFile, type LibraryReader } from '../src/index.ts';
-import { vendorLibrary } from '../src/vendor.node.ts';
+import { vendorAsset } from '../src/vendor.node.ts';
 
 const require = createRequire(import.meta.url);
 // three's exports map hides package.json: walk up from the main entry.
@@ -28,10 +28,7 @@ const p5Dir = pkgRoot('p5');
 /** Reads vendored libraries from node_modules (the lab reads the same files over HTTP). */
 const vendorDir = join(tmpdir(), 'psdc-vendor-cache');
 const read: LibraryReader = async (path) => {
-  if (path.startsWith('vendor/')) {
-    const l = LIBRARIES.find((x) => `vendor/${vendorFile(x.specifier)}` === path);
-    return l ? readFileSync(await vendorLibrary(l.specifier, vendorDir), 'utf8') : undefined;
-  }
+  if (path.startsWith('vendor/')) return readFileSync(await vendorAsset(path.slice('vendor/'.length), vendorDir), 'utf8');
   if (path === 'q5/q5.js') return readFileSync(join(pkgRoot('q5'), 'q5.js'), 'utf8');
   const file = path.startsWith('three-addons/')
     ? join(threeDir, 'examples/jsm', path.slice('three-addons/'.length))
@@ -114,6 +111,13 @@ describe('exported sketches in Chrome (file://)', () => {
       codeNode('pixi', 'pixi', TEMPLATES.pixi.code, TEMPLATES.pixi.props, 850),
       codeNode('q5', 'q5', TEMPLATES.q5.code, TEMPLATES.q5.props, 0),
       codeNode('matter', 'matter', TEMPLATES.matter.code, TEMPLATES.matter.props, 170),
+      // Phase 6: React Three Fiber (JSX, the shared React bundle) and a TypeScript sketch in two files
+      { ...codeNode('r3f', 'r3f', TEMPLATES.r3f.code, TEMPLATES.r3f.props, 340), language: 'jsx' },
+      {
+        ...codeNode('multi', 'canvas', "import { draw } from './draw';\nconst c = document.createElement('canvas');\ndocument.body.append(c);\nrequestAnimationFrame(function f(t: number) { draw(c, t); requestAnimationFrame(f); });", {}, 510),
+        language: 'ts',
+        files: { 'draw.ts': "export function draw(c: HTMLCanvasElement, t: number): void { const g = c.getContext('2d')!; g.fillStyle = 'red'; g.fillRect(0, 0, (t / 10) % 100, 10); }" },
+      },
     ];
     for (const n of sketches) appendChild(doc, doc.root, n);
     const codePages: Record<string, string> = {};

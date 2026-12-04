@@ -12,7 +12,7 @@
  */
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, watch, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { DOCUMENT_FORMAT } from './format.ts';
 import type { DocumentFile } from './pack.ts';
 
@@ -82,9 +82,12 @@ export function slugify(name: string): string {
 
 /** A code layer's file in sketches/ (see ProjectStore.writeSketches). */
 export interface SketchFile {
+  /** path in sketches/ (forward slashes) */
   file: string;
   nodeId: string;
   name: string;
+  /** one of the layer's extra files (its name in `files`); absent for the main file */
+  part?: string;
 }
 
 const SKETCH_INDEX = '.psdc-sketches.json';
@@ -317,24 +320,36 @@ export class ProjectStore {
     const out: SketchFile[] = [];
     const taken = new Set<string>();
     for (const n of codes) {
-      const ext = n.runtime === 'glsl' ? '.frag' : '.js';
+      const ext = n.runtime === 'glsl' ? '.frag' : `.${n.language ?? 'js'}`;
       const stem = (n.entry || slugify(n.name)).replace(/\.[a-z]+$/i, '').replace(/[^\w.-]+/g, '-').slice(0, 80) || 'sketch';
       let name = stem + ext;
       if (taken.has(name.toLowerCase())) name = `${stem}-${n.id.replace(/[^\w-]+/g, '-')}${ext}`;
       taken.add(name.toLowerCase());
       out.push({ file: name, nodeId: n.id, name: n.name });
-      const p = join(sd, name);
-      if (!existsSync(sd)) mkdirSync(sd, { recursive: true });
-      const onDisk = existsSync(p) ? readFileSync(p, 'utf8') : undefined;
-      if (onDisk !== n.code) writeAtomic(p, n.code);
-      this.known.set(p, n.code);
+      const write = (rel: string, code: string) => {
+        const p = join(sd, rel);
+        mkdirSync(dirname(p), { recursive: true });
+        const onDisk = existsSync(p) ? readFileSync(p, 'utf8') : undefined;
+        if (onDisk !== code) writeAtomic(p, code);
+        this.known.set(p, code);
+      };
+      write(name, n.code);
+      // extra files: sketches/<stem>/<file>, imported by the main file with relative paths
+      const folder = name.replace(/\.[a-z]+$/i, '');
+      for (const [part, code] of Object.entries(n.files ?? {})) {
+        if (!/^[\w][\w.-]*(\/[\w][\w.-]*)*$/.test(part)) continue;
+        const rel = `${folder}/${part}`;
+        taken.add(rel.toLowerCase());
+        out.push({ file: rel, nodeId: n.id, name: n.name, part });
+        write(rel, code);
+      }
     }
     // files of layers that are gone (only the ones this index wrote)
     const indexPath = join(sd, SKETCH_INDEX);
     if (existsSync(indexPath)) {
       try {
         const before = JSON.parse(readFileSync(indexPath, 'utf8')) as SketchFile[];
-        for (const old of before) if (!taken.has(old.file.toLowerCase()) && /^[\w.-]+$/.test(old.file)) rmSync(join(sd, old.file), { force: true });
+        for (const old of before) if (!taken.has(old.file.toLowerCase()) && /^[\w.-]+(\/[\w.-]+)*$/.test(old.file) && !old.file.split('/').includes('..')) rmSync(join(sd, old.file), { force: true });
       } catch {
         /* a broken index: leave the files */
       }
@@ -375,7 +390,7 @@ export class ProjectStore {
    * Watches sketches/ for edits made outside (another editor): calls `onChange` with the layer and
    * its new code. This process's own writes are not reported. Returns a function that stops it.
    */
-  watchSketches(id: string, onChange: (change: { nodeId: string; file: string; code: string }) => void): () => void {
+  watchSketches(id: string, onChange: (change: { nodeId: string; file: string; code: string; part?: string }) => void): () => void {
     const sd = join(this.dir(id), 'sketches');
     mkdirSync(sd, { recursive: true });
     const timers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -391,10 +406,10 @@ export class ProjectStore {
       }
       if (this.known.get(p) === code) return;
       this.known.set(p, code);
-      onChange({ nodeId: entry.nodeId, file, code });
+      onChange({ nodeId: entry.nodeId, file, code, ...(entry.part ? { part: entry.part } : {}) });
     };
-    const watcher = watch(sd, (_event, name) => {
-      const file = name ? String(name) : '';
+    const watcher = watch(sd, { recursive: true }, (_event, name) => {
+      const file = name ? String(name).split('\\').join('/') : '';
       if (!file || file === SKETCH_INDEX || file.includes('.tmp-')) return;
       // editors save in bursts (truncate, write, rename): settle first
       clearTimeout(timers.get(file));

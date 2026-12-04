@@ -10,11 +10,56 @@ export interface Template {
   props: Record<string, unknown>;
   /** library documentation */
   docs?: string;
+  /** the starter's language (default JavaScript) */
+  language?: 'js' | 'ts' | 'jsx' | 'tsx';
 }
 
 export type TemplateGroup = 'Built-in' | 'Processing' | '2D' | '3D' | 'Shaders & WebGL' | 'Physics' | 'Audio' | 'Data';
 
 export const MORE_TEMPLATES = {
+  r3f: {
+    label: 'React Three Fiber',
+    group: '3D',
+    docs: 'https://r3f.docs.pmnd.rs/',
+    language: 'jsx',
+    props: { color: '#ff7a1a', speed: 1 },
+    code: `// React Three Fiber: three.js as React components (JSX compiles in the editor).
+import { useRef } from 'react';
+import { createRoot } from 'react-dom/client';
+import { Canvas, useFrame } from '@react-three/fiber';
+
+const p = psdc.params({
+  color: '#ff7a1a',
+  speed: { value: 1, min: 0, max: 4, step: 0.1 },
+});
+
+function Box(props) {
+  const mesh = useRef();
+  useFrame((_, delta) => {
+    mesh.current.rotation.x += delta * 0.6 * p.speed;
+    mesh.current.rotation.y += delta * p.speed;
+  });
+  return (
+    <mesh {...props} ref={mesh}>
+      <boxGeometry args={[1.6, 1.6, 1.6]} />
+      <meshStandardMaterial color={p.color} />
+    </mesh>
+  );
+}
+
+const root = document.createElement('div');
+root.style.cssText = 'position:fixed;inset:0';
+document.body.append(root);
+createRoot(root).render(
+  <Canvas dpr={Math.min(devicePixelRatio, 2)} gl={{ alpha: true }} camera={{ position: [0, 0, 4] }}>
+    <ambientLight intensity={0.6} />
+    <directionalLight position={[3, 4, 5]} intensity={2} />
+    <Box />
+  </Canvas>,
+);
+`,
+  },
+
   webgl: {
     label: 'WebGL 2 (no library)',
     group: 'Built-in',

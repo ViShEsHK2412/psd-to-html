@@ -8,7 +8,8 @@ import type { ClockSettings, CodeRuntime, ParamSchema } from '@psdc/model';
 
 export type { ClockSettings, ParamSchema };
 
-export type SketchRuntime = Exclude<CodeRuntime, 'r3f'>;
+/** Every code layer runtime (React Three Fiber runs as a module sketch). */
+export type SketchRuntime = CodeRuntime;
 
 export interface RunMessage {
   type: 'run';
@@ -25,6 +26,8 @@ export interface RunMessage {
   importMap?: Record<string, string>;
   /** an exported page: no host, so no frame meter */
   standalone?: boolean;
+  /** extra modules (specifier → compiled code), mapped in the import map (multi-file sketches) */
+  files?: Record<string, string>;
   /** the sketch's clock (default: real time) */
   clock?: ClockSettings;
   /** fast-forward to this frame before showing anything (seeking backwards restarts the sketch) */
