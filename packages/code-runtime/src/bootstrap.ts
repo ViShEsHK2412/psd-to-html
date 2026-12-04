@@ -11,14 +11,24 @@
  *    context on dispose (browsers cap live contexts at ~16 and silently kill the oldest).
  * 4. Report errors with line numbers that match the user's code, and forward console output
  *    (batched, capped) without flooding the host.
+ *
+ * Background thread (Phase 9.2): the same function also runs inside a worker. The page hands its
+ * canvas over (OffscreenCanvas), starts a worker from its own script text and relays: host messages
+ * and input events in, everything the worker reports out. In the worker, a small `document` stand-in
+ * gives the sketch's first canvas request the page's canvas, so most three.js / WebGL / canvas
+ * sketches run there unchanged; module imports are rewritten to blob URLs (workers have no import maps).
  */
 export function runtimeBootstrap() {
   'use strict';
-  var parentWin = window.parent;
+  var inWorker = typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope;
+  // the page script's own text: the worker runs exactly this code
+  var ownSource = !inWorker && document.currentScript ? document.currentScript.textContent : '';
+  var window = self;
+  var parentWin = inWorker ? null : window.parent;
 
   // Sandboxed (opaque-origin) pages throw on localStorage / sessionStorage access; libraries such as
   // q5 read them at startup. Give the sketch working in-memory storage instead.
-  ['localStorage', 'sessionStorage'].forEach(function (name) {
+  if (!inWorker) ['localStorage', 'sessionStorage'].forEach(function (name) {
     try {
       void window[name];
     } catch (e) {
@@ -41,9 +51,113 @@ export function runtimeBootstrap() {
   var send = function (msg) {
     msg.__psdc = 1;
     try {
-      parentWin.postMessage(msg, '*');
+      if (inWorker) self.postMessage(msg);
+      else parentWin.postMessage(msg, '*');
     } catch (e) {
       /* host gone */
+    }
+  };
+
+  // ---- the worker's stand-ins for the page (Phase 9.2) ------------------------------------------
+  var mainCanvas = null; // the page's canvas, transferred (an OffscreenCanvas)
+  var canvasHandedOut = false;
+  var seenCanvases = [];
+  var view = { width: 300, height: 150 };
+  var docShim = null;
+  var noop = function () {};
+  if (inWorker) {
+    var shimNode = function () {
+      return { style: {}, append: noop, prepend: noop, appendChild: function (n) { return n; }, removeChild: function (n) { return n; }, insertBefore: function (n) { return n; }, setAttribute: noop, classList: { add: noop, remove: noop, toggle: noop, contains: function () { return false; } } };
+    };
+    docShim = new EventTarget();
+    docShim.body = shimNode();
+    docShim.head = shimNode();
+    docShim.documentElement = shimNode();
+    docShim.hidden = false;
+    docShim.visibilityState = 'visible';
+    docShim.createElement = function (tag) {
+      var t = String(tag).toLowerCase();
+      if (t === 'canvas') {
+        if (mainCanvas && !canvasHandedOut) {
+          canvasHandedOut = true;
+          return mainCanvas;
+        }
+        var extra = new OffscreenCanvas(300, 150);
+        extra.style = {};
+        return extra;
+      }
+      throw new Error('<' + t + '> elements are not available in the background thread (it has no page). ' + (t === 'img' ? 'Load images with createImageBitmap(await (await fetch(url)).blob()) or THREE.ImageBitmapLoader, ' : '') + 'or turn off Quality → Background thread.');
+    };
+    docShim.createElementNS = function (ns, tag) {
+      return docShim.createElement(tag);
+    };
+    docShim.getElementById = function () {
+      return null;
+    };
+    docShim.querySelector = function (sel) {
+      return sel === 'canvas' ? seenCanvases[0] || null : null;
+    };
+    docShim.querySelectorAll = function (sel) {
+      return sel === 'canvas' ? seenCanvases.slice() : [];
+    };
+    self.document = docShim;
+    self.window = self;
+    Object.defineProperty(self, 'innerWidth', { configurable: true, get: function () { return view.width; } });
+    Object.defineProperty(self, 'innerHeight', { configurable: true, get: function () { return view.height; } });
+  }
+  /** The transferred canvas, dressed as the element libraries expect (sizes, pointer capture, root node). */
+  var decorate = function (c) {
+    c.style = {};
+    var size = function (key) {
+      Object.defineProperty(c, key, { configurable: true, get: function () { return key.indexOf('Height') > 0 ? view.height : view.width; } });
+    };
+    ['clientWidth', 'clientHeight', 'offsetWidth', 'offsetHeight'].forEach(size);
+    c.getBoundingClientRect = function () {
+      return { left: 0, top: 0, x: 0, y: 0, width: view.width, height: view.height, right: view.width, bottom: view.height };
+    };
+    c.setPointerCapture = noop;
+    c.releasePointerCapture = noop;
+    c.hasPointerCapture = function () {
+      return false;
+    };
+    c.focus = noop;
+    c.blur = noop;
+    c.getRootNode = function () {
+      return docShim;
+    };
+    c.ownerDocument = docShim;
+    c.parentElement = c.parentNode = docShim.body;
+    c.tagName = c.nodeName = 'CANVAS';
+    c.nodeType = 1;
+    c.isConnected = true;
+    c.remove = noop;
+    c.setAttribute = noop;
+    c.getAttribute = function () {
+      return null;
+    };
+    c.classList = docShim.body.classList;
+  };
+  /** An input event from the page, delivered like a bubbling one: canvas, then document, then window. */
+  var fireInput = function (d) {
+    if (!mainCanvas) return;
+    var stopped = false;
+    var targets = [mainCanvas, docShim, self];
+    for (var i = 0; i < targets.length && !stopped; i++) {
+      var ev = new Event(d.type, { cancelable: true });
+      for (var k in d) {
+        if (k === 'type') continue;
+        try {
+          Object.defineProperty(ev, k, { configurable: true, value: d[k] });
+        } catch (e) {
+          /* read-only */
+        }
+      }
+      Object.defineProperty(ev, 'target', { configurable: true, value: mainCanvas });
+      Object.defineProperty(ev, 'srcElement', { configurable: true, value: mainCanvas });
+      ev.stopPropagation = function () {
+        stopped = true;
+      };
+      targets[i].dispatchEvent(ev);
     }
   };
 
@@ -106,7 +220,13 @@ export function runtimeBootstrap() {
   // timestamp) when several previews share a renderer process. Sketches would then draw 2–4×
   // per frame for nothing. All rAF callbacks go through one native callback that runs them at
   // most once per distinct frame timestamp.
-  var nativeRaf = window.requestAnimationFrame.bind(window);
+  var nativeRaf = window.requestAnimationFrame
+    ? window.requestAnimationFrame.bind(window)
+    : function (cb) {
+        return setTimeout(function () {
+          cb(realNow());
+        }, 16);
+      };
   var paused = false; // the host: hidden preview, or the user's Pause
   var callbacks = new Map();
   var nextId = 1;
@@ -129,6 +249,27 @@ export function runtimeBootstrap() {
     var all = document.querySelectorAll('canvas');
     for (var i = 0; i < all.length; i++) if (!best || all[i].width * all[i].height > best.width * best.height) best = all[i];
     var out = { type: 'capture', width: 0, height: 0 };
+    if (best && best.width && best.height && !best.toDataURL && best.convertToBlob) {
+      // an OffscreenCanvas (background thread): the snapshot is taken now, encoded asynchronously
+      var w = best.width;
+      var h = best.height;
+      best.convertToBlob({ type: 'image/png' }).then(
+        function (blob) {
+          var fr = new FileReader();
+          fr.onload = function () {
+            send({ type: 'capture', image: fr.result, width: w, height: h });
+          };
+          fr.onerror = function () {
+            send(out);
+          };
+          fr.readAsDataURL(blob);
+        },
+        function () {
+          send(out);
+        },
+      );
+      return;
+    }
     if (best && best.width && best.height) {
       try {
         out.image = best.toDataURL('image/png');
@@ -167,6 +308,7 @@ export function runtimeBootstrap() {
     if (!firstFrameDone) {
       // exported pages show a still until the sketch has drawn
       firstFrameDone = true;
+      if (inWorker) send({ type: 'first-frame' });
       var poster = document.getElementById('psdc-poster');
       if (poster) setTimeout(function () { poster.remove(); }, 0);
     }
@@ -205,10 +347,24 @@ export function runtimeBootstrap() {
     atEnd();
     schedulePump();
   };
+  // Started with the transport stopped: still draw frame 0 once, so there is a picture to step from.
+  var firstPending = false;
+  var scheduleFirst = function () {
+    if (firstPending || firstDone) return;
+    firstPending = true;
+    nativeRaf(function () {
+      firstPending = false;
+      if (firstDone || playing || seekTarget >= 0) return;
+      advance(0);
+      runFrame();
+      sendTime();
+    });
+  };
   window.requestAnimationFrame = function (cb) {
     var id = nextId++;
     callbacks.set(id, cb);
     schedulePump();
+    if (!playing && !firstDone && cb !== meter) scheduleFirst(); // the sketch's own frame, not the meter's
     return id;
   };
   window.cancelAnimationFrame = function (id) {
@@ -262,6 +418,7 @@ export function runtimeBootstrap() {
     var original = proto.getContext;
     proto.getContext = function (kind) {
       var ctx = original.apply(this, arguments);
+      if (ctx && inWorker && seenCanvases.indexOf(this) < 0) seenCanvases.push(this);
       if (ctx && /webgl|experimental-webgl/.test(String(kind)) && contexts.indexOf(ctx) < 0) {
         contexts.push(ctx);
         if (this.addEventListener && !this.__psdcLost) {
@@ -458,7 +615,9 @@ export function runtimeBootstrap() {
     lastFrame = t;
     scheduleMeter();
   };
+  var relaying = false; // this page only relays a worker (Phase 9.2)
   var report = function () {
+    if (relaying) return;
     var s = samples;
     samples = [];
     var stats = { fps: 0, avg: 0, p95: 0, worst: 0, frames: frames };
@@ -498,6 +657,7 @@ export function runtimeBootstrap() {
       scale: Math.round(scaleNow * 100) / 100,
       lost: lost,
       samples: s.map(round1),
+      worker: inWorker,
     };
     if (gpuWanted && gpuSupported && gpuFrames) p.gpu = round1(gpuSum / gpuFrames);
     var mem = performance.memory;
@@ -966,6 +1126,10 @@ export function runtimeBootstrap() {
         });
       return;
     }
+    if (inWorker) {
+      runModulesInWorker(msg, started, fail);
+      return;
+    }
     // Module sketches (three, canvas, html): bare imports resolve through an import map.
     var map = document.createElement('script');
     map.type = 'importmap';
@@ -988,14 +1152,199 @@ export function runtimeBootstrap() {
     document.head.appendChild(s);
   };
 
+  // ---- module loading in the worker (Phase 9.2) ---------------------------------------------------
+  // Workers have no import maps: every module is fetched, its import specifiers resolved through the
+  // sketch's map (or relative to the module) and rewritten to blob URLs of the rewritten imports, so
+  // each library is still one instance (three's addons share the sketch's three). Lines never move.
+  var IMPORT_RE = /(\bimport\s*(?:[\w*{}\s,$]+?\s*from\s*)?|\bexport\s*(?:\*|\{[^}]*\})\s*(?:as\s+\w+\s*)?from\s*|\bimport\s*\(\s*)(['"])([^'"\n]+)\2/g;
+  var runModulesInWorker = function (msg, started, fail) {
+    var imports = Object.assign({}, msg.importMap || { three: msg.libs.three, 'three/addons/': msg.libs.threeAddons });
+    var local = msg.files || {};
+    var loaded = {};
+    var resolveSpec = function (spec, base) {
+      if (Object.prototype.hasOwnProperty.call(imports, spec)) return imports[spec];
+      var best = '';
+      for (var key in imports) if (key.charAt(key.length - 1) === '/' && spec.indexOf(key) === 0 && key.length > best.length) best = key;
+      if (best) return imports[best] + spec.slice(best.length);
+      if (/^[a-z][a-z0-9+.-]*:/i.test(spec)) return spec;
+      if (base && /^\.{0,2}\//.test(spec)) {
+        try {
+          return new URL(spec, base).href;
+        } catch (e) {
+          /* not resolvable */
+        }
+      }
+      return null;
+    };
+    var rewrite = function (src, base, chain) {
+      var specs = [];
+      src.replace(IMPORT_RE, function (all, head, q, spec) {
+        specs.push(spec);
+        return all;
+      });
+      return Promise.all(
+        specs.map(function (spec) {
+          if (Object.prototype.hasOwnProperty.call(local, spec)) {
+            var f = local[spec];
+            return /^data:/.test(f) ? load(f, chain) : cached('file:' + spec, function () { return rewrite(f, null, chain); });
+          }
+          var url = resolveSpec(spec, base);
+          return url ? load(url, chain) : Promise.resolve(null);
+        }),
+      ).then(function (urls) {
+        var i = 0;
+        return src.replace(IMPORT_RE, function (all, head, q) {
+          var u = urls[i++];
+          return u ? head + q + u + q : all;
+        });
+      });
+    };
+    var cached = function (key, make) {
+      if (!loaded[key])
+        loaded[key] = make().then(function (code) {
+          return blobUrl(code, 'text/javascript');
+        });
+      return loaded[key];
+    };
+    var load = function (url, chain) {
+      if (chain.indexOf(url) >= 0) return Promise.resolve(url); // an import cycle: load it as it is
+      return cached(url, function () {
+        return fetch(url)
+          .then(function (r) {
+            if (!r.ok) throw new Error('Could not load ' + url);
+            return r.text();
+          })
+          .then(function (src) {
+            return rewrite(src, url, chain.concat([url]));
+          });
+      });
+    };
+    rewrite(msg.code, null, [])
+      .then(function (code) {
+        userUrl = blobUrl(code, 'text/javascript');
+        // through Function: bundlers rewrite a literal import() when this file is part of an app build
+        return new Function('u', 'return import(u)')(userUrl);
+      })
+      .then(started, function (err) {
+        var stack = String((err && err.stack) || '');
+        var at = userUrl ? stack.indexOf(userUrl + ':') : -1;
+        var lm = at >= 0 ? /^:(\d+)/.exec(stack.slice(at + userUrl.length)) : null;
+        var line = lm ? Number(lm[1]) : 0;
+        send({ type: 'error', error: { message: (err && err.message) || String(err), line: line, column: 0, kind: err && err.name === 'SyntaxError' ? 'syntax' : at >= 0 ? 'runtime' : 'load' } });
+      });
+  };
+
+  // ---- the page side of a background-thread sketch (Phase 9.2) ------------------------------------
+  var WORKER_RUNTIMES = { glsl: true, three: true, canvas: true, webgl: true };
+  var worker = null;
+  /** Background thread: on for GLSL unless turned off, opt-in for three.js, canvas and WebGL. */
+  var wantsWorker = function (msg) {
+    var r = msg.render || {};
+    var on = r.worker !== undefined ? !!r.worker : msg.runtime === 'glsl';
+    return !!(on && WORKER_RUNTIMES[msg.runtime] && ownSource && typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined' && window.HTMLCanvasElement && HTMLCanvasElement.prototype.transferControlToOffscreen);
+  };
+  var INPUT_FIELDS = ['clientX', 'clientY', 'pageX', 'pageY', 'offsetX', 'offsetY', 'screenX', 'screenY', 'movementX', 'movementY', 'button', 'buttons', 'pointerId', 'pointerType', 'isPrimary', 'pressure', 'width', 'height', 'tiltX', 'tiltY', 'deltaX', 'deltaY', 'deltaZ', 'deltaMode', 'detail', 'ctrlKey', 'shiftKey', 'altKey', 'metaKey', 'key', 'code', 'repeat', 'location', 'timeStamp'];
+  var startWorker = function (msg) {
+    relaying = true;
+    var c = document.createElement('canvas');
+    c.style.cssText = 'display:block;width:100%;height:100%;touch-action:none';
+    document.body.appendChild(c);
+    var off = c.transferControlToOffscreen();
+    var w = new Worker(URL.createObjectURL(new Blob([ownSource], { type: 'text/javascript' })));
+    worker = w;
+    w.onmessage = function (e) {
+      var d = e.data;
+      if (!d) return;
+      if (d.type === 'first-frame') {
+        var poster = document.getElementById('psdc-poster');
+        if (poster) poster.remove();
+        return;
+      }
+      try {
+        parentWin.postMessage(d, '*');
+      } catch (err) {
+        /* host gone */
+      }
+    };
+    w.onerror = function (e) {
+      e.preventDefault();
+      send({ type: 'error', error: { message: e.message || 'The background thread stopped with an error', line: 0, column: 0, kind: 'runtime' } });
+    };
+    w.postMessage({ type: 'init', canvas: off, width: innerWidth, height: innerHeight, dpr: window.devicePixelRatio || 1 }, [off]);
+    w.postMessage(msg);
+    window.addEventListener('resize', function () {
+      w.postMessage({ type: 'size', width: innerWidth, height: innerHeight, dpr: window.devicePixelRatio || 1 });
+    });
+    var forward = function (e) {
+      var d = { type: e.type };
+      for (var i = 0; i < INPUT_FIELDS.length; i++) {
+        var v = e[INPUT_FIELDS[i]];
+        if (v !== undefined && typeof v !== 'object' && typeof v !== 'function') d[INPUT_FIELDS[i]] = v;
+      }
+      if (e.type === 'pointerdown') {
+        try {
+          c.setPointerCapture(e.pointerId);
+        } catch (err) {
+          /* synthetic */
+        }
+      }
+      if (e.type === 'wheel' || e.type === 'contextmenu') e.preventDefault();
+      w.postMessage({ type: 'input', event: d });
+    };
+    ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'pointerover', 'pointerout', 'pointerenter', 'pointerleave', 'click', 'dblclick', 'contextmenu'].forEach(function (t) {
+      c.addEventListener(t, forward);
+    });
+    c.addEventListener('wheel', forward, { passive: false });
+    window.addEventListener('keydown', forward);
+    window.addEventListener('keyup', forward);
+  };
+  var start = function (msg) {
+    if (!inWorker && wantsWorker(msg)) startWorker(msg);
+    else run(msg);
+  };
+
   // Exported pages call this directly (no host).
-  window.__psdcRun = run;
+  window.__psdcRun = start;
 
   window.addEventListener('message', function (e) {
     if (e.source !== parentWin) return;
     var msg = e.data;
     if (!msg || typeof msg.type !== 'string') return;
-    if (msg.type === 'run') run(msg);
+    if (inWorker) {
+      if (msg.type === 'init') {
+        mainCanvas = msg.canvas;
+        decorate(mainCanvas);
+        view = { width: msg.width, height: msg.height };
+        realDpr = msg.dpr || 1;
+        Object.defineProperty(self, 'devicePixelRatio', { configurable: true, value: realDpr });
+        return;
+      }
+      if (msg.type === 'size') {
+        view = { width: msg.width, height: msg.height };
+        realDpr = msg.dpr || 1;
+        try {
+          self.dispatchEvent(new Event('resize'));
+        } catch (err) {
+          /* a listener failed: reported as an error */
+        }
+        return;
+      }
+      if (msg.type === 'input') {
+        fireInput(msg.event);
+        return;
+      }
+    } else if (worker) {
+      // this page relays a background-thread sketch: everything goes to the worker
+      worker.postMessage(msg);
+      if (msg.type === 'dispose') {
+        var w = worker;
+        setTimeout(function () {
+          w.terminate();
+        }, 50);
+      }
+      return;
+    }
+    if (msg.type === 'run') start(msg);
     else if (msg.type === 'pause') paused = true;
     else if (msg.type === 'resume') resume();
     else if (msg.type === 'props' && window.psdc) window.psdc._emit(msg.props || {});
@@ -1042,5 +1391,6 @@ export function runtimeBootstrap() {
       send({ type: 'disposed' });
     }
   });
-  send({ type: 'ready' });
+  // the page announces itself; a worker is started with its run message already on the way
+  if (!inWorker) send({ type: 'ready' });
 }

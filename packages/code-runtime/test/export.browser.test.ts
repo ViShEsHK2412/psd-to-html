@@ -118,6 +118,8 @@ describe('exported sketches in Chrome (file://)', () => {
         language: 'ts',
         files: { 'draw.ts': "export function draw(c: HTMLCanvasElement, t: number): void { const g = c.getContext('2d')!; g.fillStyle = 'red'; g.fillRect(0, 0, (t / 10) % 100, 10); }" },
       },
+      // Phase 9.2: three.js + an addon in a background thread (the GLSL layer above already is, by default)
+      { ...codeNode('orbitw', 'three', ORBIT, {}, 680), quality: { worker: true } },
     ];
     for (const n of sketches) appendChild(doc, doc.root, n);
     const codePages: Record<string, string> = {};
@@ -150,6 +152,11 @@ describe('exported sketches in Chrome (file://)', () => {
     for (const f of frames) expect(await f.evaluate(() => document.querySelectorAll('canvas').length), f.url()).toBeGreaterThan(0);
     const orbit = frames.find((f) => f.url().endsWith('/code/orbit.html'))!;
     expect(await orbit.evaluate(() => (window as unknown as { __frames?: number }).__frames ?? 0)).toBeGreaterThan(10);
+    // background-thread layers: the page holds only the placeholder canvas, and nothing ran on it
+    for (const id of ['glsl', 'orbitw']) {
+      const f = frames.find((x) => x.url().endsWith(`/code/${id}.html`))!;
+      expect(await f.evaluate(() => ({ canvases: document.querySelectorAll('canvas').length, frames: (window as unknown as { __frames?: number }).__frames ?? 0 }))).toEqual({ canvases: 1, frames: 0 });
+    }
     // Offline: nothing but the exported files was requested.
     expect(requests.filter((u) => !u.startsWith('file:') && !u.startsWith('data:') && !u.startsWith('blob:') && !u.includes('fonts.googleapis'))).toEqual([]);
     await page.close();

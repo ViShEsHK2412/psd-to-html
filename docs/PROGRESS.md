@@ -131,6 +131,15 @@ Tracks what is implemented against [PLAN.md](../PLAN.md) and the measured fideli
   layout), grid and pixel grid, Snap / Snap To toggles, equal-spacing smart guides, resize snapping, exact
   single-layer snapping and whole-pixel moves; shortcuts Ctrl R, Ctrl ;, Ctrl ', Ctrl ⇧ ;, Ctrl Alt ;.
 
+**Phase 9.2 – Background thread** ✅ (see [CREATIVE-CODING.md](CREATIVE-CODING.md#background-thread-phase-92))
+- The preview page (and exported pages) hand their canvas to a worker started from the page's own runtime script; the
+  worker runs the full runtime and the page relays host messages, pointer / wheel / key input and size. Worker
+  stand-ins: `document` (the first canvas request gets the page's canvas, other elements explain themselves),
+  `innerWidth` / `innerHeight` / `devicePixelRatio`, and the canvas dressed as an element (client sizes, pointer
+  capture, root node) so OrbitControls works. Module graphs are fetched and rewritten to blob URLs, one instance per
+  library. Model: `quality.worker` (default on for GLSL). Also fixed: a sketch started with the transport stopped now
+  draws frame 0, so stepping starts from a picture.
+
 **Phase 9.1 – Measure and scale** ✅ (see [CREATIVE-CODING.md](CREATIVE-CODING.md#performance-phase-91))
 - Runtime: per-frame sketch JS time, draw calls and triangles (WebGL draw calls counted), live WebGL objects, GPU time
   (`EXT_disjoint_timer_query_webgl2`, one query per frame per context, only while the HUD or adaptive resolution needs

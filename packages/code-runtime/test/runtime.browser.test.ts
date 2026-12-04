@@ -580,3 +580,87 @@ requestAnimationFrame(function f() { requestAnimationFrame(f); });` });
     expect((await log()).console.some((m) => m.level === 'warn' && /WebGL context was lost/.test(m.text))).toBe(true);
   }, 30_000);
 });
+
+describe('background thread (Phase 9.2)', () => {
+  const lastPerf = async () => (await log()).stats.at(-1)?.perf as (Perf & { worker?: boolean }) | undefined;
+  const runSpec = (s: object) => page.evaluate((x) => (window as unknown as { host: { run(s: object): void } }).host.run(x), s);
+  const previewFrame = () => page.frames().find((f) => /preview\.html/.test(f.url()) && f.parentFrame() === page.mainFrame());
+
+  it('runs GLSL in a worker by default, with stats, time and a still frame', async () => {
+    if (!browser) return;
+    await resetLog();
+    await run({ runtime: 'glsl', code: TEMPLATES.glsl.code, props: TEMPLATES.glsl.props });
+    expect(await until(async () => (await lastPerf())?.worker === true && ((await log()).stats.at(-1)?.frames ?? 0) > 10)).toBe(true);
+    const l = await log();
+    expect(l.errors).toEqual([]);
+    expect(l.stats.at(-1)!.contexts).toBe(1);
+    expect((await lastPerf())!.canvas).toEqual({ width: 320, height: 240 });
+    // the page holds only the placeholder canvas; drawing happens in the worker
+    expect(await previewFrame()!.evaluate(() => document.querySelectorAll('canvas').length)).toBe(1);
+    const still = await page.evaluate(() => (window as unknown as { host: { capture(): Promise<{ image: string; width: number } | undefined> } }).host.capture());
+    expect(still?.width).toBe(320);
+    expect(still?.image.startsWith('data:image/png;base64,')).toBe(true);
+    // turned off: the same shader runs on the page
+    await resetLog();
+    await runSpec({ runtime: 'glsl', code: TEMPLATES.glsl.code, props: TEMPLATES.glsl.props, render: { worker: false } });
+    expect(await until(async () => (await lastPerf())?.worker === false && ((await log()).stats.at(-1)?.frames ?? 0) > 5)).toBe(true);
+  }, 30_000);
+
+  it('runs a three.js sketch unchanged in a worker, addons sharing its three, input forwarded', async () => {
+    if (!browser) return;
+    await resetLog();
+    const code = TEMPLATES.three.code.replace(
+      "import * as THREE from 'three';",
+      "import * as THREE from 'three';\nimport { OrbitControls } from 'three/addons/controls/OrbitControls.js';",
+    ) + `\nconst controls = new OrbitControls(camera, renderer.domElement);\ncontrols.addEventListener('change', () => console.log('orbit ' + camera.position.x.toFixed(2)));\nconsole.log('same three ' + (controls.object instanceof THREE.Camera));\n`;
+    await runSpec({ runtime: 'three', code: guardLoops(code).code, props: TEMPLATES.three.props, render: { worker: true } });
+    expect(await until(async () => (await lastPerf())?.triangles === 256 * 48 * 2)).toBe(true);
+    expect((await lastPerf())!.worker).toBe(true);
+    expect((await log()).console.some((m) => m.text === 'same three true')).toBe(true);
+    // drag on the page's canvas: OrbitControls in the worker turns the camera
+    await previewFrame()!.evaluate(async () => {
+      const c = document.querySelector('canvas')!;
+      const ev = (type: string, x: number) => c.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: 100, pointerId: 1, pointerType: 'mouse', button: 0, buttons: type === 'pointerup' ? 0 : 1, isPrimary: true, bubbles: true }));
+      ev('pointerdown', 100);
+      for (let x = 110; x <= 200; x += 10) {
+        ev('pointermove', x);
+        await new Promise((r) => setTimeout(r, 16));
+      }
+      ev('pointerup', 200);
+    });
+    expect(await until(async () => (await log()).console.some((m) => m.text.startsWith('orbit '))) ).toBe(true);
+    expect((await log()).errors).toEqual([]);
+  }, 30_000);
+
+  it('reports runtime errors on the right line, and explains missing page elements', async () => {
+    if (!browser) return;
+    await resetLog();
+    await runSpec({ runtime: 'canvas', code: guardLoops(`const c = document.createElement('canvas').getContext('2d');\nlet n = 0;\nrequestAnimationFrame(() => { n.boom(); });\n`).code, render: { worker: true } });
+    expect(await until(async () => (await log()).errors.length > 0)).toBe(true);
+    expect((await log()).errors[0]).toMatchObject({ line: 3, kind: 'runtime' });
+    await resetLog();
+    await runSpec({ runtime: 'canvas', code: `document.createElement('canvas');\nconst img = document.createElement('img');\n`, render: { worker: true } });
+    expect(await until(async () => (await log()).errors.length > 0)).toBe(true);
+    expect((await log()).errors[0]!.message).toMatch(/not available in the background thread.*createImageBitmap/);
+    expect((await log()).errors[0]!.line).toBe(2);
+  }, 30_000);
+
+  it('steps a fixed clock in the worker, and stops a stuck worker sketch (watchdog)', async () => {
+    if (!browser) return;
+    await resetLog();
+    await runSpec({ runtime: 'glsl', code: TEMPLATES.glsl.code, clock: { mode: 'fixed', fps: 30, duration: 0, loop: false }, stopped: true });
+    expect(await until(async () => (await log()).status.includes('running'))).toBe(true);
+    const frame = () => page.evaluate(() => (window as unknown as { __log: { time?: { total: number } } }).__log.time?.total ?? -1);
+    const f0 = await frame();
+    await page.evaluate(() => (window as unknown as { host: { step(): void } }).host.step());
+    expect(await until(async () => (await frame()) === f0 + 1)).toBe(true);
+
+    await resetLog();
+    await runSpec({ runtime: 'canvas', code: `requestAnimationFrame(function f(){ requestAnimationFrame(f); });\nsetTimeout(() => { for (;;) {} }, 800);`, render: { worker: true } });
+    expect(await until(async () => (await log()).stats.length > 0)).toBe(true);
+    const before = await page.evaluate(() => (window as unknown as { hostFrames: number }).hostFrames);
+    expect(await until(async () => (await log()).status.includes('unresponsive'), 8000)).toBe(true);
+    const after = await page.evaluate(() => (window as unknown as { hostFrames: number }).hostFrames);
+    expect(after - before).toBeGreaterThan(30);
+  }, 40_000);
+});

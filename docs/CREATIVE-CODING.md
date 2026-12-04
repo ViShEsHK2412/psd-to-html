@@ -156,6 +156,25 @@ Every change fires a `resize` event: read `devicePixelRatio` in your resize hand
 `renderer.setPixelRatio(devicePixelRatio)`, p5 `pixelDensity(displayDensity())`, canvas
 `canvas.width = innerWidth * devicePixelRatio`). The starters do; GLSL layers need nothing.
 
+## Background thread (Phase 9.2)
+
+**Quality → Background thread** renders the sketch in a worker (an OffscreenCanvas), so it never blocks the
+page it sits on: in exports, scrolling and the rest of the page stay smooth however heavy the sketch is. On
+by default for **GLSL**; opt-in for **three.js**, **Canvas 2D** and **WebGL** sketches (changing it restarts
+the sketch). Other runtimes need the page (p5 and q5 load classic scripts, React needs the DOM).
+
+- Most sketches run unchanged: the first `document.createElement('canvas')` returns the page's canvas,
+  `document.body.append()` does nothing, `innerWidth`, `innerHeight`, `devicePixelRatio` and `resize` work.
+  The three.js starter and OrbitControls work as they are.
+- Input reaches the canvas, then `document`, then `window`, like bubbling: pointer events, wheel, clicks,
+  context menu and keys. Pointer capture is taken on the page.
+- No other elements: `document.createElement('img')` (and `new Image()`) throw with a hint. Load images
+  with `createImageBitmap(await (await fetch(url)).blob())` or `THREE.ImageBitmapLoader`.
+- The clock, transport, parameters, console, errors (on the right line), still frames and the HUD
+  ("Thread: background") work the same. A stuck worker is stopped by the watchdog like a stuck page.
+- Workers have no import maps, so the runtime fetches the sketch's modules and rewrites their imports to
+  blob URLs (three's addons still share the sketch's three).
+
 ## Runtimes
 
 | Runtime | Code | Notes |
@@ -235,5 +254,5 @@ Sources:
   (`file://`). p5's friendly-error system is off in exports (production; it also fetches translations).
   Imports of full URLs are kept and need the network. Still to come: a fallback still frame per sketch.
 - **A frozen process lives until the tab closes.** The page can't kill it; the loop guard prevents almost all such cases.
-- **Planned (Phase 9.2–9.5):** an OffscreenCanvas worker mode for three.js and GLSL, WebGPU, an asset library,
-  npm imports and TypeScript IntelliSense (`@types/three`, p5's types).
+- **Planned (Phase 9.3–9.5):** WebGPU, an asset library, npm imports and TypeScript IntelliSense
+  (`@types/three`, p5's types).

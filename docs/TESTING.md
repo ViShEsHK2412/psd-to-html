@@ -87,6 +87,13 @@ and 24 576 triangles per frame, live WebGL objects, its canvas size and frame sa
 and back with a `resize` event; adaptive resolution steps a 40 ms-per-frame sketch down to its lowest scale; a lost
 WebGL context is counted and logged. In the lab: the HUD and Quality popover on the three.js starter.
 
+Background thread (`runtime.browser.test.ts`, Phase 9.2): GLSL runs in a worker by default (stats, one context, the
+page holding only the placeholder canvas, a 320 × 240 still frame) and on the page when turned off; the unchanged three.js
+starter with OrbitControls runs in a worker with one shared three, and a drag on the page's canvas turns its camera; a
+runtime error reports its line and an `<img>` request explains itself; a fixed clock steps frame by frame; a stuck
+worker sketch is stopped by the watchdog while the host keeps rendering. Export: a three.js + OrbitControls layer and
+the GLSL layer run in workers opened from disk.
+
 Code-layer export (`packages/code-runtime/test/export.browser.test.ts`): an exported project with a three.js,
 three.js + OrbitControls, p5, q5, GLSL, canvas, PixiJS and Matter.js sketch is written to disk and opened via `file://` in Chrome:
 every sketch starts with no errors, draws, and nothing is requested from the network. Every starter template

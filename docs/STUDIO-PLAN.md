@@ -109,8 +109,10 @@ Rounds are ordered by value; each ends tested, documented, committed and pushed,
   WebGL 2 timer queries, draw calls, triangles, live WebGL objects, canvas size, JS heap, the WebGL
   context budget with lost-context warnings); render resolution (100/75/50/25 %), pixel-ratio cap and
   adaptive resolution (aim for 30/60/120 fps, lowest 75–25 %), saved on the layer and used in exports.
-- **9.2 Background thread**: OffscreenCanvas worker rendering for GLSL (automatic) and three.js (opt-in,
-  with a DOM element stand-in so OrbitControls works); the clock, transport, params and HUD in the worker.
+- **9.2 Background thread** ✅: OffscreenCanvas worker rendering, on by default for GLSL and opt-in for
+  three.js, Canvas 2D and WebGL; the whole runtime (clock, transport, params, HUD, capture) runs in the
+  worker, the page relays input and size; a `document` stand-in hands over the canvas so the unchanged
+  three.js starter and OrbitControls work; imports rewritten to blob URLs (no import maps in workers).
 - **9.3 WebGPU**: WebGPURenderer opt-in (TSL) with automatic WebGL 2 fallback; p5 WebGPU mode opt-in.
 - **9.4 Assets**: asset library + loaders (glTF/Draco/KTX2/meshopt, HDR/EXR env maps), `psdc.asset()`.
 - **9.5 Code intelligence**: npm imports for sketches; TypeScript IntelliSense for three/p5 in the editor.

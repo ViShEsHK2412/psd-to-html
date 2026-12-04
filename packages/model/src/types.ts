@@ -452,6 +452,12 @@ export interface RenderSettings {
   minScale?: number;
   /** frame rate the adaptive scale aims for (default 60) */
   targetFps?: number;
+  /**
+   * render in a background thread (Phase 9.2): the canvas is handed to a worker, so the sketch never
+   * blocks the page it is on. Default on for GLSL; opt-in for three.js, Canvas 2D and WebGL sketches
+   * (other runtimes need the page and ignore it).
+   */
+  worker?: boolean;
 }
 
 export type SketchLanguage = 'js' | 'ts' | 'jsx' | 'tsx';
