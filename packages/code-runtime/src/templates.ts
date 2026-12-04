@@ -1,5 +1,6 @@
 import type { SketchRuntime } from './protocol.ts';
 import { MORE_TEMPLATES, type Template, type TemplateGroup } from './templates-more.ts';
+import { STARTERS } from './starters.ts';
 
 export type { Template, TemplateGroup };
 
@@ -146,10 +147,92 @@ const DOCS: Record<keyof typeof BASE, string> = {
   html: 'https://developer.mozilla.org/en-US/docs/Web/HTML',
 };
 
-/** Every starter sketch, keyed by runtime, in menu order within each group. */
-export const TEMPLATES: Record<SketchRuntime, Template> = {
+/** The bigger demos, by runtime (the examples below are made from them). */
+const DEMOS: Record<SketchRuntime, Template> = {
   ...(Object.fromEntries(Object.entries(BASE).map(([k, t]) => [k, { ...t, group: GROUPS[k as keyof typeof BASE], docs: DOCS[k as keyof typeof BASE] }])) as Record<keyof typeof BASE, Template>),
   ...MORE_TEMPLATES,
 };
+
+/**
+ * What a new code layer starts with: one short Blank starter per library (see starters.ts), keyed by
+ * runtime, in menu order within each group.
+ */
+export const TEMPLATES: Record<SketchRuntime, Template> = STARTERS;
+
+/** A bigger example for a library (Examples menu): replaces the layer's code, files and parameters. */
+export interface Example {
+  id: string;
+  label: string;
+  code: string;
+  props: Record<string, unknown>;
+  language?: Template['language'];
+}
+
+/** name and controls (psdc.params ranges) per demo; demos that declare their own params have none */
+const EXAMPLE_INFO: Record<SketchRuntime, { id: string; label: string; params?: Record<string, unknown> }> = {
+  p5: { id: 'particles', label: 'Falling particles', params: { count: { value: 400, min: 50, max: 2000, step: 10, label: 'Particles' } } },
+  q5: { id: 'orbits', label: 'Orbiting dots', params: { count: { value: 600, min: 50, max: 3000, step: 10, label: 'Dots' } } },
+  p5webgpu: { id: 'sphere-grid', label: 'Lit sphere grid' },
+  three: { id: 'torus-knot', label: 'Lit torus knot', params: { speed: { value: 1, min: 0, max: 4, step: 0.1 }, color: '#3d9bff' } },
+  webgpu: { id: 'tsl-knot', label: 'TSL wobbling knot' },
+  r3f: { id: 'spinning-box', label: 'Spinning box' },
+  babylon: { id: 'torus-knot', label: 'Torus knot, orbit camera', params: { color: '#3d9bff' } },
+  zdog: { id: 'box-ring', label: 'Box and ring', params: { speed: { value: 1, min: 0, max: 4, step: 0.1 } } },
+  canvas: { id: 'rings', label: 'Rainbow rings', params: { rings: { value: 12, min: 1, max: 40, step: 1 } } },
+  webgl: { id: 'shader', label: 'Full-screen shader', params: { speed: { value: 1, min: 0, max: 4, step: 0.1 } } },
+  svg: { id: 'circles', label: 'Moving circles', params: { count: { value: 24, min: 3, max: 120, step: 1 } } },
+  html: { id: 'hello', label: 'Hello text' },
+  glsl: { id: 'vignette', label: 'Colour field with vignette' },
+  ogl: { id: 'cube', label: 'Shaded cube', params: { speed: { value: 1, min: 0, max: 4, step: 0.1 } } },
+  regl: { id: 'pattern', label: 'Animated pattern', params: { scale: { value: 6, min: 1, max: 20, step: 0.5 } } },
+  hydra: { id: 'kaleidoscope', label: 'Kaleidoscope', params: { frequency: { value: 10, min: 1, max: 60 } } },
+  pixi: { id: 'dots', label: 'Orbiting dots', params: { count: { value: 300, min: 20, max: 3000, step: 10 } } },
+  two: { id: 'polygons', label: 'Nested polygons', params: { sides: { value: 6, min: 3, max: 12, step: 1 } } },
+  paper: { id: 'blob', label: 'Wobbling blob', params: { points: { value: 12, min: 3, max: 40, step: 1 } } },
+  d3: { id: 'swarm', label: 'Colour swarm', params: { count: { value: 60, min: 5, max: 300, step: 1 } } },
+  matter: { id: 'pile', label: 'Pile of shapes (drag them)', params: { bodies: { value: 40, min: 5, max: 200, step: 1 } } },
+  tone: { id: 'sequence', label: 'Sequence and waveform', params: { bpm: { value: 110, min: 40, max: 200 } } },
+};
+
+/** A value as hand-written JavaScript: bare keys, single quotes. */
+const js = (v: unknown): string =>
+  typeof v === 'string'
+    ? `'${v.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`
+    : Array.isArray(v)
+      ? `[${v.map(js).join(', ')}]`
+      : v && typeof v === 'object'
+        ? `{ ${Object.entries(v)
+            .map(([k, x]) => `${/^[A-Za-z_$][\w$]*$/.test(k) ? k : js(k)}: ${js(x)}`)
+            .join(', ')} }`
+        : String(v);
+
+/**
+ * Declares the demo's parameters after its imports, or after its opening comment (psdc.params
+ * returns the same live props object the demo already reads).
+ */
+function withParams(code: string, params: Record<string, unknown> | undefined): string {
+  if (!params) return code;
+  const lines = code.split('\n');
+  let at = 0;
+  lines.forEach((l, i) => {
+    if (/^import\b/.test(l)) at = i + 1;
+  });
+  if (!at) while (at < lines.length && /^\s*\/\//.test(lines[at]!)) at++;
+  lines.splice(at, 0, ...(at ? [''] : []), `psdc.params(${js(params)});`, ...(lines[at]?.trim() ? [''] : []));
+  return lines.join('\n');
+}
+
+/** Examples per library (one each for now: the earlier starters, with proper controls). */
+export const EXAMPLES: Record<SketchRuntime, Example[]> = Object.fromEntries(
+  (Object.keys(STARTERS) as SketchRuntime[]).map((rt) => {
+    const demo = DEMOS[rt];
+    const info = EXAMPLE_INFO[rt];
+    const code =
+      rt === 'glsl'
+        ? demo.code.replace('uniform float u_speed;', 'uniform float u_speed; // value=1 min=0 max=4 label=Speed')
+        : withParams(demo.code, info.params);
+    return [rt, [{ id: info.id, label: info.label, code, props: demo.props, ...(demo.language ? { language: demo.language } : {}) }]];
+  }),
+) as Record<SketchRuntime, Example[]>;
 
 export const TEMPLATE_GROUPS: TemplateGroup[] = ['Built-in', 'Processing', '2D', '3D', 'Shaders & WebGL', 'Physics', 'Audio', 'Data'];

@@ -788,7 +788,8 @@ export function runtimeBootstrap() {
     var n = Math.max(1, cpuFrames);
     var p = {
       cpu: round1(cpuSum / n),
-      drawCalls: Math.round(drawSum / n),
+      // small averages keep a decimal: a sketch drawing every other frame (p5 at 60 fps on a 144 Hz screen) is not 0
+      drawCalls: drawSum / n < 10 ? round1(drawSum / n) : Math.round(drawSum / n),
       triangles: Math.round(triSum / n),
       textures: live.textures,
       buffers: live.buffers,
@@ -1044,6 +1045,15 @@ export function runtimeBootstrap() {
     var gl = canvas.getContext('webgl2', { premultipliedAlpha: true, alpha: true });
     if (!gl) throw new Error('WebGL 2 is not available');
     var header = /^\s*#version/.test(source) ? '' : '#version 300 es\nprecision highp float;\nuniform float u_time;\nuniform vec2 u_resolution;\nuniform vec2 u_mouse;\nout vec4 fragColor;\n';
+    // Shadertoy style (void mainImage(out vec4, in vec2) with iTime, iResolution…): the shader is
+    // wrapped, so code pasted from Shadertoy runs as it is (iChannel textures aside).
+    var footer = '';
+    if (header && /\bvoid\s+mainImage\s*\(/.test(source) && !/\bvoid\s+main\s*\(\s*\)/.test(source)) {
+      [['vec3', 'iResolution'], ['float', 'iTime'], ['float', 'iTimeDelta'], ['int', 'iFrame'], ['vec4', 'iMouse']].forEach(function (u) {
+        if (!new RegExp('\\buniform\\s+\\w+\\s+' + u[1] + '\\b').test(source)) header += 'uniform ' + u[0] + ' ' + u[1] + ';\n';
+      });
+      footer = '\nvoid main() { mainImage(fragColor, gl_FragCoord.xy); }\n';
+    }
     lineOffset = header ? header.split('\n').length - 1 : 0;
     var compile = function (type, src) {
       var sh = gl.createShader(type);
@@ -1060,7 +1070,7 @@ export function runtimeBootstrap() {
     };
     var prog = gl.createProgram();
     gl.attachShader(prog, compile(gl.VERTEX_SHADER, '#version 300 es\nin vec2 p;\nvoid main(){gl_Position=vec4(p,0.,1.);}'));
-    gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, header + source));
+    gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, header + source + footer));
     gl.linkProgram(prog);
     if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog) || 'Link error');
     gl.useProgram(prog);
@@ -1112,9 +1122,25 @@ export function runtimeBootstrap() {
     var uRes = gl.getUniformLocation(prog, 'u_resolution');
     var uMouse = gl.getUniformLocation(prog, 'u_mouse');
     var mouse = [0, 0];
+    var click = [0, 0]; // Shadertoy's iMouse.zw: where the button went down (negative once released)
+    var down = false;
     window.addEventListener('pointermove', function (e) {
       mouse = [e.clientX * devicePixelRatio, (innerHeight - e.clientY) * devicePixelRatio];
     });
+    window.addEventListener('pointerdown', function (e) {
+      down = true;
+      mouse = [e.clientX * devicePixelRatio, (innerHeight - e.clientY) * devicePixelRatio];
+      click = mouse.slice();
+    });
+    window.addEventListener('pointerup', function () {
+      down = false;
+      click = [-Math.abs(click[0]), -Math.abs(click[1])];
+    });
+    var iRes = gl.getUniformLocation(prog, 'iResolution');
+    var iTime = gl.getUniformLocation(prog, 'iTime');
+    var iDelta = gl.getUniformLocation(prog, 'iTimeDelta');
+    var iFrame = gl.getUniformLocation(prog, 'iFrame');
+    var iMouse = gl.getUniformLocation(prog, 'iMouse');
     var start = performance.now();
     var frame = function (t) {
       var w = Math.round(innerWidth * devicePixelRatio);
@@ -1128,6 +1154,11 @@ export function runtimeBootstrap() {
       if (uFrame) gl.uniform1f(uFrame, window.psdc.frame);
       gl.uniform2f(uRes, w, h);
       gl.uniform2f(uMouse, mouse[0], mouse[1]);
+      if (iRes) gl.uniform3f(iRes, w, h, 1);
+      if (iTime) gl.uniform1f(iTime, window.psdc.time);
+      if (iDelta) gl.uniform1f(iDelta, window.psdc.deltaTime);
+      if (iFrame) gl.uniform1i(iFrame, window.psdc.frame);
+      if (iMouse) gl.uniform4f(iMouse, mouse[0], mouse[1], click[0], click[1]);
       // props become uniforms: numbers and booleans → float, "#hex" → vec3, arrays → vec2–4
       var p = window.psdc.props;
       for (var k in p) {
@@ -1233,10 +1264,26 @@ export function runtimeBootstrap() {
         return q5Fetch.apply(this, arguments);
       };
       userUrl = blobUrl(msg.code, 'text/javascript');
-      loadScript(userUrl)
-        .then(function () {
-          return loadScript(msg.libs.q5);
-        })
+      // q5's own style (\`await Canvas(…)\` at the top, \`q5.draw = …\`) needs top-level await: q5 loads
+      // first and the sketch runs as a module. Classic p5 style (setup / draw) loads before q5.
+      var modern = /\bawait\s+Canvas\s*\(/.test(msg.code) || (/\bCanvas\s*\(/.test(msg.code) && !/\bfunction\s+(setup|draw)\b/.test(msg.code));
+      (modern
+        ? loadScript(msg.libs.q5).then(function () {
+            return new Promise(function (resolve, reject) {
+              var m = document.createElement('script');
+              m.type = 'module';
+              m.src = userUrl;
+              m.onload = resolve;
+              m.onerror = function () {
+                reject(new Error('Could not load the sketch'));
+              };
+              document.head.appendChild(m);
+            });
+          })
+        : loadScript(userUrl).then(function () {
+            return loadScript(msg.libs.q5);
+          })
+      )
         .then(function () {
           started();
         })

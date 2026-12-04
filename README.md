@@ -247,7 +247,7 @@ The packages are TypeScript source consumed directly (no build step); Node runs 
 ## Testing
 
 ```sh
-npm test                    # 287 unit, complexity, fuzz and real-browser tests
+npm test                    # 310 unit, complexity, fuzz and real-browser tests
 npm run photocraft:install  # optional: PhotoCraft as the raster backend (WSL on Windows)
 npm run libs:update         # update the sketch libraries now (also runs daily on npm run lab)
 npm run stress              # full-size stress scenarios

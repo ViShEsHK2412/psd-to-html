@@ -12,7 +12,7 @@ import { createRequire, stripTypeScriptTypes } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import type { Browser, Page } from 'playwright-core';
 import { launchBrowser } from '@psdc/fidelity';
-import { guardLoops, LIBRARIES, previewPage, PREVIEW_HEADERS, TEMPLATES, vendorFile } from '../src/index.ts';
+import { EXAMPLES, guardLoops, LIBRARIES, previewPage, PREVIEW_HEADERS, TEMPLATES, vendorFile } from '../src/index.ts';
 import { vendorAsset } from '../src/vendor.node.ts';
 import { compileSketch } from '../src/compile.ts';
 import { tmpdir } from 'node:os';
@@ -253,21 +253,53 @@ requestAnimationFrame(function f(){ requestAnimationFrame(f); });` });
     }, 30_000);
   }
 
-  // Every starter template must keep running without errors (the canvas one used to throw on a
-  // negative arc radius about 1.3 s in, so a short smoke test missed it).
-  for (const rt of Object.keys(TEMPLATES) as (keyof typeof TEMPLATES)[]) {
-    it(`the ${rt} template runs for 2 s without errors, at small and large layer sizes`, async () => {
+  // Every Blank starter and every example must keep running without errors (the old canvas starter
+  // threw on a negative arc radius about 1.3 s in, so a short smoke test missed it). Blank starters
+  // also declare their parameters, so the controls are never empty.
+  const STARTS = [
+    ...(Object.keys(TEMPLATES) as (keyof typeof TEMPLATES)[]).map((rt) => ({ rt, name: 'blank starter', blank: true, ...TEMPLATES[rt] })),
+    ...(Object.keys(EXAMPLES) as (keyof typeof EXAMPLES)[]).flatMap((rt) => EXAMPLES[rt].map((ex) => ({ rt, name: `example "${ex.id}"`, blank: false, ...ex }))),
+  ];
+  for (const start of STARTS) {
+    it(`the ${start.rt} ${start.name} runs for 2 s without errors, at small and large layer sizes`, async () => {
       if (!needsBrowser()) return;
       for (const size of [[64, 48], [400, 300]] as const) {
         await resetLog();
+        await page.evaluate(() => Object.assign((window as unknown as { __log: object }).__log, { params: undefined }));
         await page.evaluate(([w, h]) => (window as unknown as { resizeHost(w: number, h: number): void }).resizeHost(w, h), size);
-        await run({ runtime: rt, code: compileSketch({ code: TEMPLATES[rt].code, language: TEMPLATES[rt].language }).code, props: TEMPLATES[rt].props });
+        await run({ runtime: start.rt, code: compileSketch({ code: start.code, language: start.language }).code, props: start.props });
         await wait(2000);
-        expect((await log()).errors, `${rt} at ${size.join('×')}`).toEqual([]);
+        const l = await log();
+        expect(l.errors, `${start.rt} ${start.name} at ${size.join('×')}`).toEqual([]);
+        if (start.blank) expect(Object.keys((l as unknown as { params?: object }).params ?? {}).length, `${start.rt} declares parameters`).toBeGreaterThan(0);
       }
       await page.evaluate(() => (window as unknown as { resizeHost(w: number, h: number): void }).resizeHost(320, 240));
     }, 30_000);
   }
+
+  it('runs Shadertoy-style shaders (mainImage, iTime, iResolution, iMouse) and reports their lines', async () => {
+    if (!needsBrowser()) return;
+    await resetLog();
+    // Shadertoy's own default shader, as pasted from shadertoy.com/new
+    const toy = `void mainImage( out vec4 fragColor, in vec2 fragCoord )
+{
+    vec2 uv = fragCoord/iResolution.xy;
+    vec3 col = 0.5 + 0.5*cos(iTime+uv.xyx+vec3(0,2,4)+iMouse.x*0.0+float(iFrame)*0.0);
+    fragColor = vec4(col,1.0);
+}
+`;
+    await run({ runtime: 'glsl', code: toy });
+    expect(await until(async () => (await log()).stats.some((s) => s.frames > 10))).toBe(true);
+    expect((await log()).errors).toEqual([]);
+    await resetLog();
+    await run({ runtime: 'glsl', code: `void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+  vec2 uv = fragCoord / iResolution.xy;
+  oops;
+}
+` });
+    expect(await until(async () => (await log()).errors.length > 0)).toBe(true);
+    expect((await log()).errors[0]).toMatchObject({ line: 3, kind: 'syntax' });
+  }, 30_000);
 
   it('runs each animation frame callback once per frame, even with several previews in one process', async () => {
     if (!needsBrowser()) return;
@@ -521,7 +553,7 @@ describe('performance figures and render resolution (Phase 9.1)', () => {
   it('counts draw calls, triangles and WebGL objects, and measures GPU time while asked', async () => {
     if (!browser) return;
     await resetLog();
-    await run({ runtime: 'three', code: TEMPLATES.three.code, props: TEMPLATES.three.props });
+    await run({ runtime: 'three', code: EXAMPLES.three[0]!.code, props: EXAMPLES.three[0]!.props });
     // one torus knot: 256 × 48 segments → 24 576 triangles, in one draw call per frame (the first
     // window can include frames from before the scene started drawing, so wait for a full one)
     expect(await until(async () => (await lastPerf())?.triangles === 256 * 48 * 2)).toBe(true);
@@ -611,11 +643,11 @@ describe('background thread (Phase 9.2)', () => {
   it('runs a three.js sketch unchanged in a worker, addons sharing its three, input forwarded', async () => {
     if (!browser) return;
     await resetLog();
-    const code = TEMPLATES.three.code.replace(
+    const code = EXAMPLES.three[0]!.code.replace(
       "import * as THREE from 'three';",
       "import * as THREE from 'three';\nimport { OrbitControls } from 'three/addons/controls/OrbitControls.js';",
     ) + `\nconst controls = new OrbitControls(camera, renderer.domElement);\ncontrols.addEventListener('change', () => console.log('orbit ' + camera.position.x.toFixed(2)));\nconsole.log('same three ' + (controls.object instanceof THREE.Camera));\n`;
-    await runSpec({ runtime: 'three', code: guardLoops(code).code, props: TEMPLATES.three.props, render: { worker: true } });
+    await runSpec({ runtime: 'three', code: guardLoops(code).code, props: EXAMPLES.three[0]!.props, render: { worker: true } });
     expect(await until(async () => (await lastPerf())?.triangles === 256 * 48 * 2)).toBe(true);
     expect((await lastPerf())!.worker).toBe(true);
     expect((await log()).console.some((m) => m.text === 'same three true')).toBe(true);
@@ -677,7 +709,7 @@ describe('WebGPU (Phase 9.3)', () => {
     if (!browser) return;
     await resetLog();
     await page.evaluate(() => (window as unknown as { host: { setHud(on: boolean): void } }).host.setHud(true));
-    await runSpec({ runtime: 'webgpu', code: guardLoops(TEMPLATES.webgpu.code).code, props: TEMPLATES.webgpu.props });
+    await runSpec({ runtime: 'webgpu', code: guardLoops(EXAMPLES.webgpu[0]!.code).code, props: EXAMPLES.webgpu[0]!.props });
     expect(await until(async () => ((await lastPerf())?.triangles ?? 0) >= TRIS, 15_000)).toBe(true);
     const p = (await lastPerf())!;
     expect(p.api).toBe('webgpu');
@@ -697,13 +729,13 @@ describe('WebGPU (Phase 9.3)', () => {
   it('falls back to WebGL 2 by itself (forceWebGL), and runs in a background thread', async () => {
     if (!browser) return;
     await resetLog();
-    await runSpec({ runtime: 'webgpu', code: guardLoops(TEMPLATES.webgpu.code.replace('new THREE.WebGPURenderer({ antialias: true, alpha: true })', 'new THREE.WebGPURenderer({ antialias: true, alpha: true, forceWebGL: true })')).code, props: TEMPLATES.webgpu.props });
+    await runSpec({ runtime: 'webgpu', code: guardLoops(EXAMPLES.webgpu[0]!.code.replace('new THREE.WebGPURenderer({ antialias: true, alpha: true })', 'new THREE.WebGPURenderer({ antialias: true, alpha: true, forceWebGL: true })')).code, props: EXAMPLES.webgpu[0]!.props });
     expect(await until(async () => ((await lastPerf())?.triangles ?? 0) >= TRIS, 15_000)).toBe(true);
     expect((await lastPerf())!.api).toBe('webgl2');
     expect((await log()).console.some((m) => /rendering with WebGL 2/.test(m.text))).toBe(true);
 
     await resetLog();
-    await runSpec({ runtime: 'webgpu', code: guardLoops(TEMPLATES.webgpu.code).code, props: TEMPLATES.webgpu.props, render: { worker: true } });
+    await runSpec({ runtime: 'webgpu', code: guardLoops(EXAMPLES.webgpu[0]!.code).code, props: EXAMPLES.webgpu[0]!.props, render: { worker: true } });
     expect(await until(async () => ((await lastPerf())?.triangles ?? 0) >= TRIS, 15_000)).toBe(true);
     expect(await lastPerf()).toMatchObject({ api: 'webgpu', worker: true });
     expect((await log()).errors).toEqual([]);

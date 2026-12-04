@@ -128,6 +128,19 @@ In the sketch: `psdc.time` (s), `psdc.frame`, `psdc.deltaTime` (s), `psdc.fps`, 
 `psdc.progress` (0–1 through the length), `psdc.playing`; GLSL gets `u_time` and `u_frame`. The editor's
 frame meter, watchdog and endless-loop guard keep using real time.
 
+## Starters and examples
+
+- **Blank starter** (what Add code layer creates): each library's familiar first program (p5 `setup`/`draw`,
+  Shadertoy's `mainImage` for GLSL, three's "Creating a scene" cube, q5's top-level `await Canvas()`, the
+  Babylon playground scene, Hydra's `osc().out()`…), 10–40 lines: fills the layer, transparent background,
+  moves on the sketch clock (`psdc.time`), one or two `psdc.params` controls. Layers are named after the
+  library ("p5.js", "p5.js 2").
+- **Examples** (⋯ → Start over from): the bigger demos, with proper slider ranges; "Blank starter" goes back.
+  One undo step.
+- **GLSL** accepts Shadertoy shaders as pasted: `mainImage` with `iTime`, `iResolution`, `iTimeDelta`,
+  `iFrame`, `iMouse` (no `iChannel` textures). **q5** sketches written in q5's top-level style load as a
+  module after q5; `setup`/`draw` sketches load as before.
+
 ## Performance (Phase 9.1)
 
 **Performance** (Sketch view toolbar) shows a HUD over the preview:
