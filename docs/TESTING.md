@@ -61,6 +61,13 @@ screen is removed); a looping length wraps time and frame, and without loop play
 `psdc.params` normalizes every shorthand, keeps saved values that fit, updates props in place and runs button
 handlers; commented GLSL uniforms become typed parameters. Every library starter still runs under the virtual clock.
 
+Guides (`packages/editor-core/test/guides.test.ts`): unit round trips (A4 at 300 ppi is 209.97 mm wide); ruler ticks
+at a 1-2-5 step for px, mm and % at several zooms; guide normalization; guide layouts (filled and fixed centred
+columns, rows, margins); grid lines; equal spacing (centres between neighbours, ignores far or unrelated boxes).
+
+Project files (`packages/project/test`): duplicate copies document, assets and snapshots; trash, restore under a free
+id when the old one was reused, empty trash, invalid trash ids rejected.
+
 Sketch files (`packages/project/test`): unique file names per code layer, rewritten only when changed, removed with
 their layer; outside edits are reported with the layer and code, the store's own writes are not.
 

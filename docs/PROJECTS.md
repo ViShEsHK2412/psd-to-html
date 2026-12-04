@@ -42,6 +42,7 @@ The start screen shows the folder in use.
 | Save | Automatic, 0.8 s after a change (never overlapping; only new images are written). **Ctrl+S** saves now. The header shows *Unsaved changes*, *Saving…*, *Saved 7:12 PM* or *Not saved* (hover for the reason). Leaving the page with unsaved changes asks first. |
 | Open a PSD | Opens unsaved, as before. **Save as project** (header button, Project menu or Ctrl+S) makes it a project; from then on it autosaves. |
 | Place | **Project → Place PSD or image…** (several at once) or **Place project…**, or drop files onto the open document. Placed above the selected layer. PSDs and projects become groups that keep their link to the PSD (see [PHOTOSHOP-SYNC.md](PHOTOSHOP-SYNC.md#placed-psds-phase-82)); images become image layers. |
+| Manage | **Files** tab (left panel): open, rename (F2), duplicate, show in Explorer, delete to the trash (Undo, or Restore from Trash; Empty trash deletes for good). The trash is `<projects>/.trash/`. |
 | Snapshots | **Project → Snapshots…**: save a labelled snapshot of the current state; restore one (one undo step: Undo brings your version back); delete. |
 
 ## API (local server)

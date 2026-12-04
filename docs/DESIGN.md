@@ -330,6 +330,38 @@ loading states are centered in the canvas. The selection overlay brings the prev
 zoom) before measuring, and snaps its edges to device pixels, so it stays on the layer's edges through
 resizes, zoom changes and edits at any display scaling.
 
+### File bar (Phase 8.5)
+
+The top bar is a desktop menu bar (Base UI Menubar: arrows move between menus and items, Escape closes,
+hovering moves between open menus).
+
+| Menu | Items |
+|---|---|
+| File | New project… (Alt N) · Open recent ▸ · Open PSD… · Place PSD or image… · Place project… · Save (Ctrl S; Save as project for an opened PSD) · Save a copy · Snapshots… · Show in Explorer · Close · Delete project… |
+| Edit | Undo / Redo (with what they undo) · Duplicate (Ctrl J) · Delete |
+| View | Design / Sketch (`) · Rulers (Ctrl R) · Ruler units ▸ · Guides (Ctrl ;) · Lock guides (Ctrl Alt ;) · New guide… · New guide layout… · Clear guides · Grid (Ctrl ') · Pixel grid · Grid settings… · Snap (Ctrl ⇧ ;) · Snap to ▸ Guides, Grid, Layers, Document bounds |
+| Layer | Add code layer ▸ · Group / Ungroup · Bring to front / forward · Send backward / to back |
+| Sketch | Sketch view · Open sketch file in VS Code |
+| Export | Download ZIP · Open in a new tab · single-file HTML and image options (Phase 7) |
+
+**Files** (the left panel's second tab): every project, most recent first, with a filter. Click opens;
+F2 or double-clicking the open project renames it in place (Enter keeps, Escape cancels); Delete moves it
+to the trash with an Undo toast; right-click for Open, Rename, Duplicate, Show in Explorer, Delete. The
+open project lists its sketch files (click: Sketch view; double-click: VS Code). **Trash** lists deleted
+projects with Restore, and Empty trash deletes them for good.
+
+### Rulers, guides, grid and snapping (Phase 8.6)
+
+| Feature | Behaviour |
+|---|---|
+| Rulers | Top and left, 20 px, in px / mm / in / % (right-click a ruler, or View → Ruler units; mm and in use the document's ppi: PSDs bring theirs, print presets are 300, else 72). Labelled ticks at a 1-2-5 step at least 64 px apart; the pointer's position is marked in the selection colour. |
+| New guide | Drag out of the top ruler (horizontal) or the left ruler (vertical); Shift snaps to the ruler's ticks; dropping back on the ruler cancels. Or View → New guide… with an exact position in the ruler's unit. |
+| Edit guides | Drag to move (whole pixels; quarter pixels from 400%); drag onto a ruler to delete; double-click to type the position. Lock guides (Ctrl Alt ;) stops all of that. Guides are cyan (`--ps-guide`), smart guides magenta (`--guide`). Each change is one undo step. |
+| Guide layout | Columns and rows (number, width or height, gutter; width 0 fills), margins, centre, replace or add, with a live count. |
+| Grid | Gridline spacing and subdivisions per document (Grid settings…); Ctrl ' shows it. From 800% a pixel grid shows each pixel. |
+| Snapping | Moving a layer snaps its edges and centre to the document bounds, other layers, guides and grid lines (those shown) within 5 screen px; between two neighbours it snaps to equal gaps and labels both. Resize handles snap the edges they move. A single layer measures from its document box, so it lands exactly on a guide, and unsnapped moves are whole pixels. Alt while dragging, or Snap off (Ctrl ⇧ ;), skips it. |
+| Saving | Guides (and their lock) and the grid are saved with the document and never exported; showing rulers, guides, grid and what snaps are view settings remembered per browser. |
+
 ### Update from Photoshop (Phase 5)
 
 | Element | Spec |

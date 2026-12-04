@@ -91,11 +91,11 @@ Rounds are ordered by value; each ends tested, documented, committed and pushed,
 - **8.4 Params + time** ✅: `psdc.params()` (sliders, colours, choices, switches, vectors, text, buttons,
   folders; GLSL uniforms from comments), saved on the layer with undo and reset; a virtual clock
   (real time or fixed fps, length, loop) with play/stop, step, seek, scrub, identical for every library.
-- **8.5 File bar**: a slim menu bar (File · Edit · View · Layer · Sketch · Export) and a file panel
+- **8.5 File bar** ✅ (see [DESIGN.md](DESIGN.md#file-bar-phase-85)): a slim menu bar (File · Edit · View · Layer · Sketch · Export) and a file panel
   listing projects and their files (sketches, assets, PSDs): new, open, save (Ctrl+S; autosave
   anyway), save as, rename (F2), duplicate, delete (to an in-app trash with undo), reveal in
   Explorer, recent files. Plain folders on disk through the local server; no git.
-- **8.6 Rulers, guides, grid, snapping (Photoshop)**: rulers on top/left in px / mm / in / % with the
+- **8.6 Rulers, guides, grid, snapping (Photoshop)** ✅ (see [DESIGN.md](DESIGN.md#rulers-guides-grid-and-snapping-phase-86)): rulers on top/left in px / mm / in / % with the
   cursor position marked; drag from a ruler to create a guide; guides are movable, lockable,
   deletable (drag back to the ruler), with exact-position entry; **New Guide Layout** (columns, rows,
   gutters, margins, center) like Photoshop's View → Guides; grid with spacing and subdivisions;

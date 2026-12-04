@@ -118,6 +118,19 @@ Tracks what is implemented against [PLAN.md](../PLAN.md) and the measured fideli
 - Lab: Parameters panel (slider, number, colour, choice, switch, vector, text, button; reset, reset all) in the
   Sketch view and the Code tab; declarations saved on the layer (`CodeNode.params`, `CodeNode.clock`).
 
+**Phase 8.5 – File bar** ✅
+- Menu bar (File · Edit · View · Layer · Sketch · Export) on Base UI Menubar, with submenus and check items.
+- Files panel: projects with filter, open, inline rename (F2), duplicate, show in Explorer, delete to the trash with
+  Undo; the open project's sketch files; trash with restore and empty. `@psdc/project`: duplicate, trash, restore,
+  emptyTrash.
+
+**Phase 8.6 – Rulers, guides, grid and snapping** ✅
+- `@psdc/editor-core` guides: unit conversion (px/mm/in/%), ruler tick spacing, New Guide Layout, grid lines, equal
+  spacing. Model: `guides`, `grid`, `ppi` (PSD resolution imported; print presets 300).
+- Lab: rulers with pointer marker and units, guides (create, move, delete onto the ruler, exact entry, lock, clear,
+  layout), grid and pixel grid, Snap / Snap To toggles, equal-spacing smart guides, resize snapping, exact
+  single-layer snapping and whole-pixel moves; shortcuts Ctrl R, Ctrl ;, Ctrl ', Ctrl ⇧ ;, Ctrl Alt ;.
+
 **Phase 6 – Creative coding** ⏳ (started early, see [CREATIVE-CODING.md](CREATIVE-CODING.md))
 - `@psdc/code-runtime`: p5.js, three.js, GLSL and canvas sketches in sandboxed cross-site iframes (one process
   per code layer), frame meter, watchdog with fresh-site restart, loop guard, pause, dpr cap, WebGL cleanup,
