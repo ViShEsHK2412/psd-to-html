@@ -79,6 +79,9 @@ export function normalizePsd(psd: Psd, opts: NormalizeOptions = {}): Composition
   const mode = doc.sources.psd.colorMode;
   if (mode !== 'RGB') doc.warnings.push(`Color mode is ${mode}; colors were converted to sRGB without an ICC profile and may differ.`);
   if ((psd.bitsPerChannel ?? 8) > 8) doc.warnings.push(`Document is ${psd.bitsPerChannel}-bit; pixels were reduced to 8-bit.`);
+  // Resolution (pixels per inch) for mm / inch rulers.
+  const res = psd.imageResources?.resolutionInfo;
+  if (res?.horizontalResolution) doc.ppi = res.horizontalResolutionUnit === 'PPCM' ? res.horizontalResolution * 2.54 : res.horizontalResolution;
   if (!composite) doc.warnings.push('PSD has no composite image (save with "Maximize Compatibility" to enable fidelity checks).');
   if (psd.artboards?.count) doc.warnings.push('Document uses artboards; artboards are imported as groups for now.');
 

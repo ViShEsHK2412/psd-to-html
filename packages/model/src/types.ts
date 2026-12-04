@@ -502,4 +502,10 @@ export interface CompositionDocument {
    * for updating that group from a newer save. Not serialized into composition.json.
    */
   placedBaselines?: Record<string, CompositionDocument>;
+  /** ruler guides in document px (Phase 8.6): saved with the document, never exported */
+  guides?: { x: number[]; y: number[]; locked?: boolean };
+  /** grid spacing (Phase 8.6) */
+  grid?: { size: number; subdivisions: number };
+  /** pixels per inch: rulers in mm and inches, print sizes (default 72; PSDs bring their own) */
+  ppi?: number;
 }

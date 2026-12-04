@@ -4,3 +4,4 @@ export { resizeRect, snapRect, snapTargets, HANDLES, type Handle, type Rect, typ
 export { resolveClick, resolveDoubleClick, selectChildren, selectParents, selectSibling, marqueeHits, childOnPath } from './select.ts';
 export { parseExpression } from './math.ts';
 export { restyleRuns } from './text.ts';
+export { toUnit, fromUnit, formatUnit, rulerScale, normalizeGuides, guideLayout, gridLines, equalSpacing, DEFAULT_GRID, type RulerUnit, type RulerScale, type Guides, type GuideLayoutOptions, type GridSettings, type SpacingMark } from './guides.ts';

@@ -36,8 +36,9 @@ export const PRESET_GROUPS = ['Social', 'Screen', 'Print', 'Device'] as const;
 export type Background = 'white' | 'black' | 'transparent' | Color;
 
 /** A blank document; a background other than transparent is a locked full-size "Background" layer. */
-export function blankDocument(opts: { name: string; width: number; height: number; background: Background }): CompositionDocument {
+export function blankDocument(opts: { name: string; width: number; height: number; background: Background; ppi?: number }): CompositionDocument {
   const doc = createDocument({ name: opts.name, width: opts.width, height: opts.height });
+  if (opts.ppi && opts.ppi > 0) doc.ppi = opts.ppi;
   if (opts.background !== 'transparent') {
     const color: Color =
       opts.background === 'white' ? { r: 255, g: 255, b: 255, a: 1 } : opts.background === 'black' ? { r: 0, g: 0, b: 0, a: 1 } : opts.background;
