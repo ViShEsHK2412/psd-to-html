@@ -131,7 +131,10 @@ Tracks what is implemented against [PLAN.md](../PLAN.md) and the measured fideli
   layout), grid and pixel grid, Snap / Snap To toggles, equal-spacing smart guides, resize snapping, exact
   single-layer snapping and whole-pixel moves; shortcuts Ctrl R, Ctrl ;, Ctrl ', Ctrl ⇧ ;, Ctrl Alt ;.
 
-**Phase 6 – Creative coding** ⏳ (started early, see [CREATIVE-CODING.md](CREATIVE-CODING.md))
+**Phase 6 – Creative coding** ✅ (see [CREATIVE-CODING.md](CREATIVE-CODING.md))
+- TS / JSX / TSX sketches (Sucrase, line-preserving, compile errors on their line with the last good frame kept),
+  multi-file sketches (relative imports linked through the import map; on disk under `sketches/<name>/`),
+  React Three Fiber (one shared React bundle; JSX starter). Exports compile and inline the same way.
 - `@psdc/code-runtime`: p5.js, three.js, GLSL and canvas sketches in sandboxed cross-site iframes (one process
   per code layer), frame meter, watchdog with fresh-site restart, loop guard, pause, dpr cap, WebGL cleanup,
   frame scheduler that removes duplicate animation frames.
@@ -145,7 +148,11 @@ Tracks what is implemented against [PLAN.md](../PLAN.md) and the measured fideli
   import any library (plus cannon-es, Rapier, postprocessing, GSAP, Anime.js, simplex-noise); libraries are
   vendored offline and kept current automatically (tested, with rollback).
 
-**Phase 7 – Standalone export** ⏳ (started)
+**Phase 7 – Standalone export** ✅
+- Export dialog: folder (ZIP) or one HTML file (everything inline: images and masks as data URIs, sketches through
+  sandboxed `srcdoc` frames); PNG or WebP images (AVIF when the browser can encode it; masks stay PNG); Google
+  Fonts linked or embedded (downloaded and subset to the characters used, so the page works offline); sketch
+  still frames (set from the Code tab or Sketch view, or captured at export) shown until each sketch draws.
 - Code layers export as standalone sketch pages (`code/<layer>.html`) with the runtime and every imported library
   inlined; they run offline and from `file://` (verified in Chrome by a test).
 

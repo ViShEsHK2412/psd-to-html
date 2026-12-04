@@ -139,6 +139,22 @@ frame meter, watchdog and endless-loop guard keep using real time.
 | `canvas` / `webgl` / `svg` / `html` | ES module, no library | Plain Canvas 2D, raw WebGL 2, SVG DOM, HTML. |
 | `pixi`, `two`, `paper`, `zdog`, `d3`, `ogl`, `regl`, `hydra`, `babylon`, `matter`, `tone` | ES module importing the library | The name records the starter template; any module sketch can import any library. |
 
+### Languages and files (Phase 6)
+
+- **Language** (the selector above the code): JavaScript, **TypeScript**, **JSX** or **TSX**. Sucrase compiles
+  in the browser in about a millisecond and keeps line numbers, so errors point at your line. A compile error
+  shows on its line while the last good frame keeps running; it clears when the code compiles again. JSX uses
+  React's automatic runtime (no `import React` needed).
+- **Files**: the tabs above the editor. **+** adds a file (`utils.js`, `lib/noise.ts`…), double-click
+  renames it, **×** removes it (undo brings it back). Import them with relative paths, with or without the
+  extension: `import { noise } from './lib/noise'`. Extra files go by their extension's language. Module
+  sketches only (p5 and q5 load one classic script).
+- **On disk** (projects): the main file is `sketches/<name>.<ext>` and extra files are
+  `sketches/<name>/<file>`, all two-way with the lab.
+- **React Three Fiber** (the `r3f` starter): `react`, `react-dom/client`, `react/jsx-runtime` and
+  `@react-three/fiber` vendor into one shared bundle (one React) with a re-export module per import name;
+  three.js stays the sketch's own, so three addons work alongside.
+
 ### Libraries
 
 Module sketches can import every library in `LIBRARIES` (`packages/code-runtime/src/libraries.ts`):
@@ -191,9 +207,5 @@ Sources:
   (`file://`). p5's friendly-error system is off in exports (production; it also fetches translations).
   Imports of full URLs are kept and need the network. Still to come: a fallback still frame per sketch.
 - **A frozen process lives until the tab closes.** The page can't kill it; the loop guard prevents almost all such cases.
-- **Planned:**
-  - TypeScript IntelliSense in a worker, using `@types/three` and p5's types;
-  - TS/JSX sketches via Sucrase;
-  - an OffscreenCanvas worker mode for three.js and GLSL;
-  - multi-file sketches;
-  - R3F.
+- **Planned (Phase 9):** TypeScript IntelliSense in a worker (`@types/three`, p5's types), an OffscreenCanvas
+  worker mode for three.js and GLSL, WebGPU, an asset library and npm imports.

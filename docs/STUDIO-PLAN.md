@@ -148,7 +148,7 @@ What fits this tool (local, one machine, an RTX 4060 that hardware-encodes H.264
 - **Render queue**: background jobs with progress, ETA, cancel, retry; presets (Instagram 1080×1350,
   1080p30/60, 4K60, vertical 1080×1920, ProRes 4444 alpha, GIF loop, PNG sequence) and your own.
 - **Audio** (Tone.js sketches): rendered offline (OfflineAudioContext) and muxed AAC/Opus/WAV.
-- Export polish from Phase 7: single-file HTML, WebP/AVIF assets, font embedding, sketch poster frames.
+- ~~Export polish from Phase 7~~ done: single-file HTML, WebP assets (AVIF where the browser can encode it), embedded fonts, sketch still frames.
 
 ### Earlier phases
 Phases 3 and 4 are complete. Phase 5's Photoshop plugin is dropped (owner decision, 2026-12): the tool

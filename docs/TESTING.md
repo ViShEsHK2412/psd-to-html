@@ -71,6 +71,16 @@ id when the old one was reused, empty trash, invalid trash ids rejected.
 Sketch files (`packages/project/test`): unique file names per code layer, rewritten only when changed, removed with
 their layer; outside edits are reported with the layer and code, the store's own writes are not.
 
+Languages and files (`compile.test.ts`, `runtime.browser.test.ts`, Phase 6): TypeScript keeps every line; JSX uses
+the automatic runtime; relative imports link with or without extension, nested and `../`; a TS sketch split over
+three files runs, and a runtime error reports its TS line; the React Three Fiber starter renders with one WebGL
+context. Exports (`export.browser.test.ts`): the R3F starter and a two-file TS sketch run offline from `file://`.
+
+Export options (`packages/emit-web/test/emit.test.ts`, Phase 7): pre-encoded images are written under their own
+extension and referenced; embedded fonts replace fonts.css; the single-file page inlines images as data URIs,
+sketches through escaped `srcdoc` in sandboxed frames, and embedded fonts without a Google link. In the lab: a
+single-file export with WebP and embedded subset fonts, and a sketch export with its still frame, opened and run.
+
 Code-layer export (`packages/code-runtime/test/export.browser.test.ts`): an exported project with a three.js,
 three.js + OrbitControls, p5, q5, GLSL, canvas, PixiJS and Matter.js sketch is written to disk and opened via `file://` in Chrome:
 every sketch starts with no errors, draws, and nothing is requested from the network. Every starter template
