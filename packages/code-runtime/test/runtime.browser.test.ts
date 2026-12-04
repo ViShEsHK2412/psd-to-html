@@ -49,6 +49,8 @@ const HOST_HTML = `<!doctype html><meta charset="utf-8"><body style="margin:0">
       onStats: (s, i) => log.stats.push({ ...s, contexts: i.contexts }),
       onError: (e) => log.errors.push(e),
       onConsole: (entries) => log.console.push(...entries),
+      onTime: (t) => { log.time = t; },
+      onParams: (p) => { log.params = p; },
     });
   };
   window.resizeHost = (w, h) => { document.getElementById('box').style.cssText = 'width:' + w + 'px;height:' + h + 'px'; };
@@ -342,4 +344,141 @@ requestAnimationFrame(function f(){ requestAnimationFrame(f); });` });
     expect(await page.locator('#box iframe').count()).toBe(1);
     expect(consoleErrors.filter((e) => /WebGL|context/i.test(e))).toEqual([]);
   }, 60_000);
+});
+
+describe('sketch clock, transport and params (Phase 8.4)', () => {
+  type Time = { frame: number; time: number; total: number; playing: boolean; seeking: boolean };
+  const time = () => page.evaluate(() => (window as unknown as { __log: { time?: Time } }).__log.time);
+  const params = () => page.evaluate(() => (window as unknown as { __log: { params?: Record<string, unknown> } }).__log.params);
+  const host = (method: string, ...args: unknown[]) =>
+    page.evaluate(([m, a]) => (window as unknown as { host: Record<string, (...x: unknown[]) => unknown> }).host[m as string]!(...(a as unknown[])), [method, args] as const);
+  const runClock = async (code: string, clock: object, extra: object = {}) => {
+    await resetLog();
+    await page.evaluate(() => Object.assign((window as unknown as { __log: object }).__log, { time: undefined, params: undefined }));
+    await run({ runtime: 'canvas', code, ...extra, clock } as never);
+  };
+  // Logs, every frame, the frame number, psdc time and the deltas of performance.now and rAF time.
+  const CLOCK_SKETCH = `let last = performance.now(), lastT = 0;
+requestAnimationFrame(function f(t) {
+  const now = performance.now();
+  console.log(JSON.stringify({ frame: psdc.frame, time: psdc.time, dNow: now - last, dT: t - lastT }));
+  last = now; lastT = t;
+  requestAnimationFrame(f);
+});`;
+  const frames = async () => (await log()).console.map((c) => JSON.parse(c.text) as { frame: number; time: number; dNow: number; dT: number });
+
+  it('steps a fixed 30 fps clock exactly, frame by frame, with time standing still between', async () => {
+    if (!browser) return;
+    await runClock(CLOCK_SKETCH, { mode: 'fixed', fps: 30, duration: 0, loop: false });
+    expect(await until(async () => ((await time())?.total ?? 0) > 3)).toBe(true);
+    await host('stopTransport');
+    await wait(300);
+    const stoppedAt = (await time())!.total;
+    await wait(400);
+    expect((await time())!.total).toBe(stoppedAt); // stopped: no frames, no time
+    for (let i = 0; i < 3; i++) await host('step');
+    expect(await until(async () => (await time())!.total === stoppedAt + 3)).toBe(true);
+    const t = (await time())!;
+    expect(t.playing).toBe(false);
+    expect(t.time).toBeCloseTo((stoppedAt + 3) / 30, 6);
+    await wait(250);
+    const steps = (await frames()).slice(-3);
+    for (const s of steps) {
+      expect(s.dNow).toBeCloseTo(1000 / 30, 6); // performance.now advanced exactly one frame
+      expect(s.dT).toBeCloseTo(1000 / 30, 6);
+    }
+  }, 30_000);
+
+  it('seeks forward in place and backward by replaying from the start', async () => {
+    if (!browser) return;
+    await runClock(CLOCK_SKETCH, { mode: 'fixed', fps: 60, duration: 0, loop: false });
+    expect(await until(async () => ((await time())?.total ?? 0) > 2)).toBe(true);
+    await host('stopTransport');
+    await host('seek', 240);
+    expect(await until(async () => (await time())?.total === 240 && !(await time())!.seeking)).toBe(true);
+    expect((await time())!.time).toBeCloseTo(4, 6);
+    await host('seek', 60);
+    expect(await until(async () => (await time())?.total === 60 && !(await time())!.seeking, 10_000)).toBe(true);
+    expect((await time())!.playing).toBe(false); // the transport state survives the replay
+    expect(await page.locator('#box iframe').count()).toBe(1); // the frame kept on screen is gone
+    // the replay ran every frame from 0: the sketch saw frames 0..60 in order
+    const seen = (await frames()).map((f) => f.frame);
+    expect(seen.slice(-61)).toEqual(Array.from({ length: 61 }, (_, i) => i));
+  }, 30_000);
+
+  it('wraps time and frame with a looping duration, and stops at the end without loop', async () => {
+    if (!browser) return;
+    await runClock(CLOCK_SKETCH, { mode: 'fixed', fps: 10, duration: 1, loop: true }, { stopped: true });
+    expect(await until(async () => (await time()) !== undefined)).toBe(true);
+    await host('seek', 25);
+    expect(await until(async () => (await time())?.total === 25)).toBe(true);
+    expect(await time()).toMatchObject({ frame: 5 });
+    expect((await time())!.time).toBeCloseTo(0.5, 6);
+
+    await host('setClock', { mode: 'fixed', fps: 60, duration: 0.5, loop: false });
+    await host('seek', 0);
+    await host('play');
+    expect(await until(async () => (await time())?.playing === false && (await time())!.total >= 30, 6000)).toBe(true);
+    expect((await time())!.total).toBe(30); // stopped exactly at the end
+  }, 30_000);
+
+  it('declares params, keeps saved values that fit, and runs button handlers', async () => {
+    if (!browser) return;
+    await runClock(
+      `const p = psdc.params({
+  count: { value: 5, min: 0, max: 10, step: 1 },
+  tint: '#f00',
+  mode: { value: 'dots', options: ['dots', 'lines'] },
+  size: [1, 2],
+  label: 'hello',
+  on: true,
+  reset: () => console.log('reset pressed ' + p.count),
+});
+console.log(JSON.stringify(p));
+psdc.onProps((q) => console.log('props ' + q.count + ' ' + (q === p)));
+requestAnimationFrame(function f() { requestAnimationFrame(f); });`,
+      { mode: 'realtime', fps: 60, duration: 0, loop: false },
+      { props: { count: 7, tint: 'not a colour' } },
+    );
+    expect(await until(async () => (await params()) !== undefined)).toBe(true);
+    expect(await params()).toEqual({
+      count: { type: 'number', value: 5, min: 0, max: 10, step: 1 },
+      tint: { type: 'color', value: '#ff0000' },
+      mode: { type: 'select', value: 'dots', options: ['dots', 'lines'] },
+      size: { type: 'vector', value: [1, 2] },
+      label: { type: 'text', value: 'hello' },
+      on: { type: 'boolean', value: true },
+      reset: { type: 'button' },
+    });
+    expect(await until(async () => (await log()).console.length > 0)).toBe(true);
+    // the saved count fits and wins; the invalid tint falls back to the default
+    expect(JSON.parse((await log()).console[0]!.text)).toEqual({ count: 7, tint: '#ff0000', mode: 'dots', size: [1, 2], label: 'hello', on: true });
+    await host('setProps', { count: 9, tint: '#00ff00', mode: 'lines', size: [1, 2], label: 'hello', on: true });
+    await host('trigger', 'reset');
+    expect(await until(async () => (await log()).console.some((c) => c.text === 'reset pressed 9'))).toBe(true);
+    expect((await log()).console.some((c) => c.text === 'props 9 true')).toBe(true); // updated in place
+  }, 30_000);
+
+  it('turns commented GLSL uniforms into params and feeds them typed values', async () => {
+    if (!browser) return;
+    await resetLog();
+    await page.evaluate(() => Object.assign((window as unknown as { __log: object }).__log, { params: undefined }));
+    await run({
+      runtime: 'glsl',
+      code: `uniform float u_speed; // value=2 min=0 max=5 label=Speed
+uniform vec3 u_tint; // value=#3366ff
+uniform bool u_invert; // value=true
+uniform vec2 u_offset; // value=0.25,0.5
+void main() { fragColor = vec4(u_tint * u_speed * 0.1 + vec3(u_offset, 0.0), u_invert ? 1.0 : 0.5); }`,
+    });
+    expect(await until(async () => (await params()) !== undefined)).toBe(true);
+    expect(await params()).toEqual({
+      speed: { type: 'number', value: 2, min: 0, max: 5, label: 'Speed' },
+      tint: { type: 'color', value: '#3366ff' },
+      invert: { type: 'boolean', value: true },
+      offset: { type: 'vector', value: [0.25, 0.5] },
+    });
+    expect(await until(async () => (await log()).stats.some((s) => s.frames > 5))).toBe(true);
+    expect((await log()).errors).toEqual([]);
+  }, 30_000);
 });

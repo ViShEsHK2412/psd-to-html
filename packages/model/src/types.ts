@@ -398,7 +398,39 @@ export interface CodeNode extends NodeBase {
   pixelRatio?: number;
   /** still frame shown in reports, thumbnails and when scripts are off */
   fallbackAssetId?: string;
+  /** controls for `props`, as the sketch declared them with psdc.params() (Phase 8.4) */
+  params?: ParamSchema;
+  /** the sketch's clock: real time or a fixed frame rate, duration and loop (Phase 8.4) */
+  clock?: ClockSettings;
 }
+
+/** One sketch parameter (psdc.params). `value` is the declared default; the current value is in `props`. */
+export type ParamSpec =
+  | { type: 'number'; value: number; min?: number; max?: number; step?: number; label?: string; folder?: string }
+  | { type: 'boolean'; value: boolean; label?: string; folder?: string }
+  | { type: 'color'; value: string; label?: string; folder?: string }
+  | { type: 'select'; value: string | number; options: (string | number)[]; label?: string; folder?: string }
+  | { type: 'text'; value: string; label?: string; folder?: string }
+  | { type: 'vector'; value: number[]; min?: number; max?: number; step?: number; label?: string; folder?: string }
+  | { type: 'button'; label?: string; folder?: string };
+
+export type ParamSchema = Record<string, ParamSpec>;
+
+/**
+ * A sketch's clock. `realtime`: time follows the wall clock (and stands still while paused).
+ * `fixed`: every frame advances exactly 1/fps s, paced to real time when the sketch keeps up and
+ * never dropping a frame when it can't, so runs are reproducible and seekable frame by frame.
+ */
+export interface ClockSettings {
+  mode: 'realtime' | 'fixed';
+  fps: number;
+  /** seconds; 0 = open-ended */
+  duration: number;
+  /** wrap time and frame at `duration` (seamless loops) */
+  loop: boolean;
+}
+
+export const DEFAULT_CLOCK: ClockSettings = { mode: 'realtime', fps: 60, duration: 0, loop: false };
 
 export type Node = StageNode | GroupNode | ImageNode | ShapeNode | TextNode | AdjustmentNode | CodeNode;
 export type NodeType = Node['type'];

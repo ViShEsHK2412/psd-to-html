@@ -59,8 +59,10 @@ export function guardLoops(code: string, limitMs = 1000): GuardResult {
     const target = loop.parent?.name === 'LabeledStatement' ? loop.parent : loop;
     const g = `__psdcG${i}`;
     const t = `__psdcT${i}`;
-    const check = `if((++${g}&1023)===0&&performance.now()-${t}>${limitMs})__psdcLoop(${lineAt(loop.from)},${limitMs});`;
-    edits.push({ at: target.from, text: `{let ${g}=0,${t}=performance.now();`, order: order++ });
+    // Real time (the sketch's performance.now() is its virtual clock, which stands still within a frame).
+    const now = `(typeof __psdcNow==='function'?__psdcNow():performance.now())`;
+    const check = `if((++${g}&1023)===0&&${now}-${t}>${limitMs})__psdcLoop(${lineAt(loop.from)},${limitMs});`;
+    edits.push({ at: target.from, text: `{let ${g}=0,${t}=${now};`, order: order++ });
     if (body.name === 'Block') edits.push({ at: body.from + 1, text: check, order: order++ });
     else {
       edits.push({ at: body.from, text: `{${check}`, order: order++ });

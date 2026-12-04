@@ -47,35 +47,85 @@ export function runtimeBootstrap() {
     }
   };
 
-  // ---- frame scheduler: one pump per real frame; held while paused ---------------------------
+  // ---- clock: the sketch's time is virtual (Phase 8.4) -------------------------------------------
+  // performance.now(), Date.now() and requestAnimationFrame timestamps all read one virtual clock that
+  // advances only when a frame runs: by real elapsed time ('realtime': it stands still while the
+  // transport is stopped or the preview hidden) or by exactly 1/fps ('fixed': paced to real time when
+  // the sketch keeps up, never skipping a frame when it can't). So pause, step, seek and loop work the
+  // same for every library. The frame meter, the watchdog and the loop guard use real time.
+  var realNow = performance.now.bind(performance);
+  window.__psdcNow = realNow;
+  var realDateNow = Date.now.bind(Date);
+  var vnow = realNow();
+  var dateOffset = realDateNow() - vnow;
+  try {
+    performance.now = function () {
+      return vnow;
+    };
+    Date.now = function () {
+      return Math.floor(vnow + dateOffset);
+    };
+  } catch (e) {
+    /* frozen built-ins: the sketch sees real time */
+  }
+  var clock = { mode: 'realtime', fps: 60, duration: 0, loop: false };
+  var elapsed = 0; // virtual ms since the start
+  var total = 0; // frames since the start (frame 0 runs at time 0)
+  var firstDone = false;
+  var lastDt = 0;
+  var playing = true; // the transport
+  var seekTarget = -1;
+  var acc = 0; // fixed mode: real ms not yet turned into frames
+  var lastReal = 0;
+  var frameMs = function () {
+    return 1000 / Math.max(1, clock.fps);
+  };
+  var advance = function (dt) {
+    if (!firstDone) {
+      firstDone = true;
+      lastDt = 0;
+      return;
+    }
+    vnow += dt;
+    elapsed += dt;
+    lastDt = dt;
+    total++;
+  };
+  var timeInfo = function () {
+    var t = elapsed / 1000;
+    var fr = total;
+    if (clock.duration > 0 && clock.loop) {
+      t = t % clock.duration;
+      if (clock.mode === 'fixed') fr = fr % Math.max(1, Math.round(clock.duration * clock.fps));
+    }
+    return { frame: fr, time: t, total: total, playing: playing && !paused, seeking: seekTarget >= 0 };
+  };
+
+  // ---- frame scheduler: one pump per real frame; held while paused, stopped or seeking ----------
   // Chromium can run a document's animation frames several times per vsync (with the same
   // timestamp) when several previews share a renderer process. Sketches would then draw 2–4×
   // per frame for nothing. All rAF callbacks go through one native callback that runs them at
   // most once per distinct frame timestamp.
   var nativeRaf = window.requestAnimationFrame.bind(window);
-  var paused = false;
+  var paused = false; // the host: hidden preview, or the user's Pause
   var callbacks = new Map();
   var nextId = 1;
   var pumpPending = false;
   var lastStamp = -1;
+  var halted = function () {
+    return paused || !playing || seekTarget >= 0;
+  };
   var schedulePump = function () {
-    if (pumpPending || paused || !callbacks.size) return;
+    if (pumpPending || halted()) return;
     pumpPending = true;
     nativeRaf(pump);
   };
-  var pump = function (t) {
-    pumpPending = false;
-    if (paused) return;
-    if (t === lastStamp) {
-      schedulePump();
-      return;
-    }
-    lastStamp = t;
+  var runFrame = function () {
     var list = callbacks;
     callbacks = new Map();
     list.forEach(function (cb) {
       try {
-        cb(t);
+        cb(vnow);
       } catch (err) {
         // Report like an uncaught error without stopping the other callbacks this frame.
         if (typeof reportError === 'function') reportError(err);
@@ -85,6 +135,38 @@ export function runtimeBootstrap() {
           });
       }
     });
+  };
+  var sendTime;
+  var atEnd = function () {
+    // a duration without loop stops at its end, like a video
+    if (clock.duration > 0 && !clock.loop && elapsed >= clock.duration * 1000 - 0.5 && playing) {
+      playing = false;
+      sendTime();
+    }
+  };
+  var pump = function (t) {
+    pumpPending = false;
+    if (halted()) return;
+    if (t === lastStamp) {
+      schedulePump();
+      return;
+    }
+    lastStamp = t;
+    var real = lastReal ? Math.min(100, t - lastReal) : 0;
+    lastReal = t;
+    if (clock.mode === 'fixed') {
+      if (firstDone) {
+        acc += real;
+        if (acc < frameMs() - 0.5) {
+          schedulePump();
+          return;
+        }
+        acc = Math.min(acc - frameMs(), frameMs()); // never catch up by skipping frames
+      }
+      advance(frameMs());
+    } else advance(real || frameMs());
+    runFrame();
+    atEnd();
     schedulePump();
   };
   window.requestAnimationFrame = function (cb) {
@@ -100,7 +182,41 @@ export function runtimeBootstrap() {
     if (!paused) return;
     paused = false;
     lastFrame = 0;
+    lastReal = 0;
     schedulePump();
+  };
+  /** One frame forward (the transport stays as it is). */
+  var stepFrame = function () {
+    if (seekTarget >= 0) return;
+    advance(frameMs());
+    runFrame();
+    sendTime();
+  };
+  /** Fast-forwards to a later frame in 12 ms slices (the heartbeat keeps going). */
+  var seekTo = function (target) {
+    if (firstDone && target <= total) {
+      sendTime();
+      return;
+    }
+    seekTarget = target;
+    var slice = function () {
+      var end = realNow() + 12;
+      while ((total < seekTarget || !firstDone) && realNow() < end) {
+        advance(frameMs());
+        runFrame();
+      }
+      if (total < seekTarget) {
+        sendTime();
+        setTimeout(slice, 0);
+        return;
+      }
+      seekTarget = -1;
+      lastReal = 0;
+      acc = 0;
+      sendTime();
+      schedulePump();
+    };
+    slice();
   };
 
   // ---- WebGL context tracking (released on dispose) ------------------------------------------
@@ -139,9 +255,10 @@ export function runtimeBootstrap() {
     if (meterId) return;
     meterId = window.requestAnimationFrame(meter);
   };
-  var meter = function (t) {
+  var meter = function () {
     meterId = 0;
-    if (lastFrame) {
+    var t = realNow();
+    if (lastFrame && seekTarget < 0) {
       samples.push(t - lastFrame);
       frames++;
     }
@@ -166,6 +283,84 @@ export function runtimeBootstrap() {
     send({ type: 'stats', stats: stats, paused: paused, contexts: contexts.length });
   };
   setInterval(report, 500);
+
+  // ---- time reports: ~10×/s while the clock moves, at once after transport actions --------------
+  var lastSent = -1;
+  var lastPlaying = null;
+  sendTime = function () {
+    var ti = timeInfo();
+    lastSent = ti.total;
+    lastPlaying = ti.playing;
+    send({ type: 'time', time: ti });
+  };
+  setInterval(function () {
+    if (!firstDone) return;
+    var ti = timeInfo();
+    if (ti.total !== lastSent || ti.playing !== lastPlaying) sendTime();
+  }, 100);
+
+  // ---- parameters (psdc.params) ------------------------------------------------------------------
+  var HEX = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+  var hex6 = function (v) {
+    return /^#[0-9a-f]{3}$/i.test(v) ? '#' + v[1] + v[1] + v[2] + v[2] + v[3] + v[3] : v;
+  };
+  var triggers = {};
+  var on = function (name, cb) {
+    (triggers[name] = triggers[name] || []).push(cb);
+  };
+  /** Declarations in any shorthand → { name: spec } (see ParamSpec in @psdc/model). */
+  var normalizeParams = function (decl) {
+    var out = {};
+    for (var k in decl) {
+      if (!Object.prototype.hasOwnProperty.call(decl, k)) continue;
+      var d = decl[k];
+      var spec = null;
+      if (typeof d === 'number') spec = { type: 'number', value: d };
+      else if (typeof d === 'boolean') spec = { type: 'boolean', value: d };
+      else if (typeof d === 'string') spec = HEX.test(d) ? { type: 'color', value: hex6(d) } : { type: 'text', value: d };
+      else if (Array.isArray(d)) spec = { type: 'vector', value: d.map(Number) };
+      else if (typeof d === 'function') {
+        spec = { type: 'button' };
+        on(k, d);
+      } else if (d && typeof d === 'object') {
+        var v = d.value;
+        var type =
+          d.type ||
+          (Array.isArray(d.options) ? 'select' : typeof v === 'number' ? 'number' : typeof v === 'boolean' ? 'boolean' : Array.isArray(v) ? 'vector' : typeof v === 'string' ? (HEX.test(v) ? 'color' : 'text') : typeof d.min === 'number' || typeof d.max === 'number' ? 'number' : 'button');
+        spec = { type: type };
+        if (type === 'button') {
+          var fn = d.onClick || d.action;
+          if (typeof fn === 'function') on(k, fn);
+        } else if (type === 'select') {
+          spec.options = (d.options || []).filter(function (o) {
+            return typeof o === 'string' || typeof o === 'number';
+          });
+          spec.value = v !== undefined ? v : spec.options[0];
+        } else if (type === 'number') spec.value = typeof v === 'number' ? v : typeof d.min === 'number' ? d.min : 0;
+        else if (type === 'vector') spec.value = Array.isArray(v) ? v.map(Number) : [0, 0];
+        else if (type === 'color') spec.value = hex6(typeof v === 'string' ? v : '#ffffff');
+        else if (type === 'boolean') spec.value = !!v;
+        else spec.value = v === undefined ? '' : String(v);
+        ['min', 'max', 'step'].forEach(function (key) {
+          if (typeof d[key] === 'number') spec[key] = d[key];
+        });
+        if (typeof d.label === 'string') spec.label = d.label;
+        if (typeof d.folder === 'string') spec.folder = d.folder;
+      }
+      if (spec) out[k] = spec;
+    }
+    return out;
+  };
+  /** Whether a saved value still fits its declaration (else the declared default is used). */
+  var fits = function (spec, v) {
+    if (spec.type === 'number') return typeof v === 'number' && isFinite(v);
+    if (spec.type === 'boolean') return typeof v === 'boolean';
+    if (spec.type === 'color') return typeof v === 'string' && HEX.test(v);
+    if (spec.type === 'text') return typeof v === 'string';
+    if (spec.type === 'vector') return Array.isArray(v) && v.length === spec.value.length;
+    if (spec.type === 'select') return spec.options.indexOf(v) >= 0;
+    return false;
+  };
 
   // ---- console forwarding (batched every 100ms, at most 500 entries per run) --------------------
   var queue = [];
@@ -282,6 +477,44 @@ export function runtimeBootstrap() {
     var loc = gl.getAttribLocation(prog, 'p');
     gl.enableVertexAttribArray(loc);
     gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    // Uniforms declared like `uniform float u_speed; // value=1 min=0 max=5` become parameters.
+    var decl = {};
+    var re = /uniform\s+(float|int|bool|vec2|vec3|vec4)\s+u_(\w+)\s*;[ \t]*(?:\/\/[ \t]*(.*))?/g;
+    var m;
+    while ((m = re.exec(source))) {
+      var name = m[2];
+      if (name === 'time' || name === 'resolution' || name === 'mouse' || name === 'frame') continue;
+      var opts = {};
+      String(m[3] || '').replace(/(\w+)\s*=\s*(#[0-9a-fA-F]+|[-\d.]+(?:\s*,\s*[-\d.]+)*|\w+)/g, function (_, key, val) {
+        opts[key] = val;
+        return '';
+      });
+      var num = function (v, d) {
+        var n = parseFloat(v);
+        return isFinite(n) ? n : d;
+      };
+      var d = { label: opts.label };
+      if (m[1] === 'bool') d.value = opts.value === 'true' || opts.value === '1';
+      else if (m[1] === 'vec3' && (opts.color !== undefined || (opts.value && opts.value[0] === '#'))) d.value = opts.value && opts.value[0] === '#' ? opts.value : '#ffffff';
+      else if (m[1].indexOf('vec') === 0) {
+        var size = Number(m[1][3]);
+        var parts = String(opts.value || '').split(',').map(function (x) { return num(x, 0); });
+        while (parts.length < size) parts.push(0);
+        d.value = parts.slice(0, size);
+      } else {
+        d.value = num(opts.value, m[1] === 'int' ? 1 : 0.5);
+        if (opts.min !== undefined) d.min = num(opts.min, 0);
+        if (opts.max !== undefined) d.max = num(opts.max, 1);
+        d.step = opts.step !== undefined ? num(opts.step, 0.01) : m[1] === 'int' ? 1 : undefined;
+      }
+      decl[name] = d;
+    }
+    if (Object.keys(decl).length) window.psdc.params(decl);
+    var uFrame = gl.getUniformLocation(prog, 'u_frame');
+    var hexToRgb = function (h) {
+      var n = parseInt(h.slice(1, 7), 16);
+      return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+    };
     var uTime = gl.getUniformLocation(prog, 'u_time');
     var uRes = gl.getUniformLocation(prog, 'u_resolution');
     var uMouse = gl.getUniformLocation(prog, 'u_mouse');
@@ -298,16 +531,20 @@ export function runtimeBootstrap() {
         canvas.height = h;
       }
       gl.viewport(0, 0, w, h);
-      gl.uniform1f(uTime, (t - start) / 1000);
+      gl.uniform1f(uTime, window.psdc.time);
+      if (uFrame) gl.uniform1f(uFrame, window.psdc.frame);
       gl.uniform2f(uRes, w, h);
       gl.uniform2f(uMouse, mouse[0], mouse[1]);
-      // numeric props become float uniforms: props.speed → u_speed
+      // props become uniforms: numbers and booleans → float, "#hex" → vec3, arrays → vec2–4
       var p = window.psdc.props;
       for (var k in p) {
-        if (typeof p[k] === 'number') {
-          var l = gl.getUniformLocation(prog, 'u_' + k);
-          if (l) gl.uniform1f(l, p[k]);
-        }
+        var l = gl.getUniformLocation(prog, 'u_' + k);
+        if (!l) continue;
+        var v = p[k];
+        if (typeof v === 'number') gl.uniform1f(l, v);
+        else if (typeof v === 'boolean') gl.uniform1f(l, v ? 1 : 0);
+        else if (typeof v === 'string' && v[0] === '#') gl.uniform3fv(l, hexToRgb(v));
+        else if (Array.isArray(v) && v.length >= 2 && v.length <= 4) gl['uniform' + v.length + 'fv'](l, v);
       }
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       requestAnimationFrame(frame);
@@ -324,21 +561,58 @@ export function runtimeBootstrap() {
       /* read-only in this browser: sketches see the real ratio */
     }
     var listeners = [];
+    if (msg.clock) clock = { mode: msg.clock.mode === 'fixed' ? 'fixed' : 'realtime', fps: msg.clock.fps > 0 ? msg.clock.fps : 60, duration: msg.clock.duration > 0 ? msg.clock.duration : 0, loop: !!msg.clock.loop };
+    if (msg.stopped) playing = false;
+    var props = msg.props || {};
     window.psdc = {
-      props: msg.props || {},
+      props: props,
       onProps: function (cb) {
         listeners.push(cb);
       },
+      /**
+       * Declares the sketch's parameters and returns the live props object (values the editor saved
+       * win when they still fit; new ones start at their declared default). Shorthands: a number, a
+       * boolean, a "#hex" colour, a string, an array (vector), a function (button), or an object
+       * { value, min, max, step, options, label, folder, type }.
+       */
+      params: function (decl) {
+        var schema = normalizeParams(decl || {});
+        for (var k in schema) {
+          if (schema[k].type === 'button') continue;
+          if (!fits(schema[k], props[k])) props[k] = Array.isArray(schema[k].value) ? schema[k].value.slice() : schema[k].value;
+        }
+        send({ type: 'params', schema: schema });
+        return props;
+      },
+      /** psdc.on('name', fn): runs when the button parameter "name" is pressed. */
+      on: on,
       _emit: function (p) {
-        window.psdc.props = p;
-        for (var i = 0; i < listeners.length; i++) listeners[i](p);
+        // update in place: sketches may hold the object psdc.params() returned
+        for (var k in props) if (!(k in p)) delete props[k];
+        for (var j in p) props[j] = p[j];
+        for (var i = 0; i < listeners.length; i++) listeners[i](props);
       },
     };
+    Object.defineProperties(window.psdc, {
+      /** seconds since the start (wraps with a looping duration) */
+      time: { get: function () { return timeInfo().time; } },
+      /** frames since the start (wraps with a looping duration in fixed mode) */
+      frame: { get: function () { return timeInfo().frame; } },
+      /** seconds the last frame advanced */
+      deltaTime: { get: function () { return lastDt / 1000; } },
+      fps: { get: function () { return clock.fps; } },
+      duration: { get: function () { return clock.duration; } },
+      /** 0–1 through the duration (0 when open-ended) */
+      progress: { get: function () { return clock.duration > 0 ? Math.min(1, timeInfo().time / clock.duration) : 0; } },
+      playing: { get: function () { return timeInfo().playing; } },
+    });
     if (msg.paused) paused = true;
     if (!msg.standalone) scheduleMeter();
 
     var started = function () {
       send({ type: 'started', runtime: msg.runtime });
+      if (msg.startFrame > 0) seekTo(msg.startFrame);
+      else sendTime();
     };
     var fail = function (err, kind) {
       send({ type: 'error', error: { message: (err && err.message) || String(err), line: (err && err.glslLine) || 0, column: 0, kind: kind } });
@@ -430,6 +704,29 @@ export function runtimeBootstrap() {
     else if (msg.type === 'pause') paused = true;
     else if (msg.type === 'resume') resume();
     else if (msg.type === 'props' && window.psdc) window.psdc._emit(msg.props || {});
+    else if (msg.type === 'transport') {
+      if (msg.action === 'play') {
+        playing = true;
+        lastReal = 0;
+        acc = 0;
+        schedulePump();
+      } else if (msg.action === 'stop') playing = false;
+      else if (msg.action === 'step') stepFrame();
+      sendTime();
+    } else if (msg.type === 'seek') seekTo(Math.max(0, Math.floor(msg.frame)));
+    else if (msg.type === 'clock' && msg.clock) {
+      clock = { mode: msg.clock.mode === 'fixed' ? 'fixed' : 'realtime', fps: msg.clock.fps > 0 ? msg.clock.fps : 60, duration: msg.clock.duration > 0 ? msg.clock.duration : 0, loop: !!msg.clock.loop };
+      acc = 0;
+      sendTime();
+    } else if (msg.type === 'trigger') {
+      (triggers[msg.name] || []).forEach(function (cb) {
+        try {
+          cb();
+        } catch (err) {
+          if (typeof reportError === 'function') reportError(err);
+        }
+      });
+    }
     else if (msg.type === 'dispose') {
       paused = true;
       releaseContexts();

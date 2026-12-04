@@ -11,6 +11,9 @@
 import { importMapFor } from './libraries.ts';
 import {
   isRuntimeMessage,
+  type ClockSettings,
+  type ParamSchema,
+  type SketchTime,
   type FrameStats,
   type HostMessage,
   type LibraryUrls,
@@ -27,6 +30,10 @@ export interface SketchSpec {
   code: string;
   props?: Record<string, unknown>;
   pixelRatio?: number;
+  /** the sketch's clock (default: real time) */
+  clock?: ClockSettings;
+  /** start with the transport stopped (time stands still until play or step) */
+  stopped?: boolean;
 }
 
 export interface PreviewHostOptions {
@@ -51,6 +58,10 @@ export interface PreviewHostOptions {
   onStats?: (stats: FrameStats, info: { contexts: number }) => void;
   onError?: (error: SketchError) => void;
   onConsole?: (entries: { level: LogLevel; text: string }[], dropped: number) => void;
+  /** the sketch's clock moved (~10×/s while it runs, and after every transport action) */
+  onTime?: (time: SketchTime) => void;
+  /** the sketch declared its parameters (psdc.params, or GLSL uniform comments) */
+  onParams?: (schema: ParamSchema) => void;
 }
 
 export class PreviewHost {
@@ -67,6 +78,12 @@ export class PreviewHost {
   private runId = 0;
   /** bumped whenever a frozen sketch had to be abandoned (selects a fresh preview site) */
   private generation = 0;
+  /** the transport: stopped means time stands still (separate from pause, which also hides) */
+  private stopped = false;
+  private lastTime: SketchTime | undefined;
+  /** a run that seeks before showing: where it starts, and the previous frame kept on screen until then */
+  private startFrame = 0;
+  private previous: HTMLIFrameElement | undefined;
 
   constructor(opts: PreviewHostOptions) {
     this.opts = opts;
@@ -86,10 +103,82 @@ export class PreviewHost {
     return this.status;
   }
 
-  /** Starts (or restarts) a sketch in a fresh iframe. */
+  /** Starts (or restarts) a sketch in a fresh iframe, from frame 0. */
   run(spec: SketchSpec): void {
+    this.stopped = !!spec.stopped;
+    this.startAt(spec, 0);
+  }
+
+  /** The last time the sketch reported. */
+  get time(): SketchTime | undefined {
+    return this.lastTime;
+  }
+
+  /** Whether the transport is stopped (time stands still). */
+  get transportStopped(): boolean {
+    return this.stopped;
+  }
+
+  play(): void {
+    this.stopped = false;
+    // at the end of a non-looping duration, play starts over (like a video player)
+    const c = this.spec?.clock;
+    const t = this.lastTime;
+    if (c && c.duration > 0 && !c.loop && t && t.time >= c.duration - 1 / Math.max(1, c.fps)) return this.seek(0);
+    this.post({ type: 'transport', action: 'play' });
+  }
+
+  stopTransport(): void {
+    this.stopped = true;
+    this.post({ type: 'transport', action: 'stop' });
+  }
+
+  /** One frame forward (the transport stops). */
+  step(): void {
+    this.stopped = true;
+    this.post({ type: 'transport', action: 'stop' });
+    this.post({ type: 'transport', action: 'step' });
+  }
+
+  /**
+   * Goes to a frame: later frames fast-forward in place; earlier ones restart the sketch and
+   * fast-forward from 0 (sketches keep state, so this is the only exact way back), with the
+   * current frame left on screen until the new one is there.
+   */
+  seek(frame: number): void {
+    if (!this.spec) return;
+    const target = Math.max(0, Math.floor(frame));
+    if (this.frame && this.lastTime && target >= this.lastTime.total && this.status !== 'error') {
+      this.post({ type: 'seek', frame: target });
+      return;
+    }
+    this.startAt(this.spec, target, true);
+  }
+
+  setClock(clock: ClockSettings): void {
+    if (this.spec) this.spec = { ...this.spec, clock };
+    this.post({ type: 'clock', clock });
+  }
+
+  /** Presses a button parameter. */
+  trigger(name: string): void {
+    this.post({ type: 'trigger', name });
+  }
+
+  private startAt(spec: SketchSpec, startFrame: number, keepPrevious = false): void {
     this.spec = spec;
-    this.teardown();
+    this.startFrame = startFrame;
+    if (keepPrevious && this.frame) {
+      // the old frame stays visible (and is told to stop) until the new one has caught up
+      this.previous?.remove();
+      this.previous = this.frame;
+      this.frame = undefined;
+      try {
+        this.previous.contentWindow?.postMessage({ type: 'transport', action: 'stop' } satisfies HostMessage, '*');
+      } catch {
+        /* gone */
+      }
+    } else this.teardown();
     const id = ++this.runId;
     const f = document.createElement('iframe');
     f.className = 'psdc-sketch';
@@ -99,6 +188,7 @@ export class PreviewHost {
     f.setAttribute('allow', 'accelerometer; gyroscope; fullscreen; xr-spatial-tracking');
     f.style.cssText = 'display:block;width:100%;height:100%;border:0;background:transparent;color-scheme:normal';
     f.dataset.run = String(id);
+    if (this.previous) f.style.cssText += ';position:absolute;inset:0;opacity:0';
     const url = this.opts.previewUrl;
     f.src = typeof url === 'function' ? url(this.generation) : url;
     this.frame = f;
@@ -162,7 +252,22 @@ export class PreviewHost {
 
   private onVisibility = () => this.syncPause();
 
+  /** The seeking frame caught up: show it, drop the one kept on screen. */
+  private reveal(): void {
+    const old = this.previous;
+    if (!old) return;
+    this.previous = undefined;
+    if (this.frame) this.frame.style.opacity = '';
+    try {
+      old.contentWindow?.postMessage({ type: 'dispose' } satisfies HostMessage, '*');
+    } catch {
+      /* gone */
+    }
+    setTimeout(() => old.remove(), 30);
+  }
+
   private teardown(): void {
+    this.reveal();
     const f = this.frame;
     this.frame = undefined;
     if (!f) return;
@@ -210,6 +315,9 @@ export class PreviewHost {
           libs: this.opts.libs,
           importMap: importMapFor(this.opts.libs),
           paused: this.shouldPause,
+          clock: this.spec.clock,
+          startFrame: this.startFrame || undefined,
+          stopped: this.stopped || undefined,
         });
         break;
       case 'started':
@@ -220,11 +328,20 @@ export class PreviewHost {
         this.opts.onStats?.(msg.stats, { contexts: msg.contexts });
         break;
       case 'error':
+        this.reveal();
         this.setStatus('error');
         this.opts.onError?.(msg.error);
         break;
       case 'console':
         this.opts.onConsole?.(msg.entries, msg.dropped);
+        break;
+      case 'time':
+        this.lastTime = msg.time;
+        if (this.previous && !msg.time.seeking && msg.time.total >= this.startFrame) this.reveal();
+        this.opts.onTime?.(msg.time);
+        break;
+      case 'params':
+        this.opts.onParams?.(msg.schema);
         break;
     }
   };

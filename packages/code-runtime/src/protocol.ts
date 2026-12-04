@@ -4,7 +4,9 @@
  * Everything crosses a process boundary via postMessage, so messages are small and infrequent:
  * stats are batched twice per second, console output is batched and capped.
  */
-import type { CodeRuntime } from '@psdc/model';
+import type { ClockSettings, CodeRuntime, ParamSchema } from '@psdc/model';
+
+export type { ClockSettings, ParamSchema };
 
 export type SketchRuntime = Exclude<CodeRuntime, 'r3f'>;
 
@@ -23,6 +25,12 @@ export interface RunMessage {
   importMap?: Record<string, string>;
   /** an exported page: no host, so no frame meter */
   standalone?: boolean;
+  /** the sketch's clock (default: real time) */
+  clock?: ClockSettings;
+  /** fast-forward to this frame before showing anything (seeking backwards restarts the sketch) */
+  startFrame?: number;
+  /** start with the transport stopped (time stands still until play or step) */
+  stopped?: boolean;
 }
 
 export interface LibraryUrls {
@@ -42,7 +50,14 @@ export type HostMessage =
   | { type: 'pause' }
   | { type: 'resume' }
   | { type: 'props'; props: Record<string, unknown> }
-  | { type: 'dispose' };
+  | { type: 'dispose' }
+  /** the transport: time runs, stops, or advances one frame */
+  | { type: 'transport'; action: 'play' | 'stop' | 'step' }
+  /** fast-forward to a later frame (earlier frames: restart with startFrame) */
+  | { type: 'seek'; frame: number }
+  | { type: 'clock'; clock: ClockSettings }
+  /** a button parameter was pressed: psdc.on(name, …) listeners run */
+  | { type: 'trigger'; name: string };
 
 export interface FrameStats {
   /** frames per second over the last window */
@@ -73,7 +88,24 @@ export type RuntimeMessage =
   | { type: 'stats'; stats: FrameStats; paused: boolean; contexts: number }
   | { type: 'error'; error: SketchError }
   | { type: 'console'; entries: { level: LogLevel; text: string }[]; dropped: number }
-  | { type: 'disposed' };
+  | { type: 'disposed' }
+  /** the sketch's clock: sent ~10×/s while it changes, and after every transport action */
+  | { type: 'time'; time: SketchTime }
+  /** the sketch declared its parameters (psdc.params) */
+  | { type: 'params'; schema: ParamSchema };
+
+export interface SketchTime {
+  /** frames since the start (wraps with a looping duration) */
+  frame: number;
+  /** seconds since the start (wraps with a looping duration) */
+  time: number;
+  /** frames since the start, never wrapping (seeking works on this) */
+  total: number;
+  /** the transport is running (false while stopped; a hidden preview also stands still) */
+  playing: boolean;
+  /** a seek is fast-forwarding */
+  seeking: boolean;
+}
 
 export const isRuntimeMessage = (data: unknown): data is RuntimeMessage =>
   typeof data === 'object' && data !== null && (data as { __psdc?: unknown }).__psdc === 1 && typeof (data as { type?: unknown }).type === 'string';
