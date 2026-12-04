@@ -131,6 +131,14 @@ Tracks what is implemented against [PLAN.md](../PLAN.md) and the measured fideli
   layout), grid and pixel grid, Snap / Snap To toggles, equal-spacing smart guides, resize snapping, exact
   single-layer snapping and whole-pixel moves; shortcuts Ctrl R, Ctrl ;, Ctrl ', Ctrl ⇧ ;, Ctrl Alt ;.
 
+**Phase 9.1 – Measure and scale** ✅ (see [CREATIVE-CODING.md](CREATIVE-CODING.md#performance-phase-91))
+- Runtime: per-frame sketch JS time, draw calls and triangles (WebGL draw calls counted), live WebGL objects, GPU time
+  (`EXT_disjoint_timer_query_webgl2`, one query per frame per context, only while the HUD or adaptive resolution needs
+  it), JS heap, lost-context count and warning; render scale and adaptive resolution (steps of 15 % down while frames
+  miss the target, 12 % back up after calm windows, a `resize` event each time). Model: `CodeNode.quality`.
+- Lab: Sketch view **Performance** HUD (frame-time graph with the budget line) and **Quality** popover; starters re-read
+  `devicePixelRatio` on resize. Exports honour the quality settings.
+
 **Phase 6 – Creative coding** ✅ (see [CREATIVE-CODING.md](CREATIVE-CODING.md))
 - TS / JSX / TSX sketches (Sucrase, line-preserving, compile errors on their line with the last good frame kept),
   multi-file sketches (relative imports linked through the import map; on disk under `sketches/<name>/`),

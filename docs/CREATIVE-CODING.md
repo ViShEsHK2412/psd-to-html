@@ -128,6 +128,34 @@ In the sketch: `psdc.time` (s), `psdc.frame`, `psdc.deltaTime` (s), `psdc.fps`, 
 `psdc.progress` (0–1 through the length), `psdc.playing`; GLSL gets `u_time` and `u_frame`. The editor's
 frame meter, watchdog and endless-loop guard keep using real time.
 
+## Performance (Phase 9.1)
+
+**Performance** (Sketch view toolbar) shows a HUD over the preview:
+
+| Figure | What it is |
+|---|---|
+| fps, frame graph | Frame times of the last ~3 s; the dashed line is the frame budget (60 fps, or the adaptive target). Bars over budget turn orange. |
+| Sketch JS | Time in the sketch's own animation-frame callbacks per frame. High here and low GPU: the sketch is CPU-bound. |
+| GPU | GPU time per frame across the sketch's WebGL 2 contexts (a `TIME_ELAPSED` timer query, measured only while the HUD is open or adaptive resolution is on). "n/a" when the GPU can't time. |
+| Draw calls, triangles | Per frame, counted from WebGL draw calls (instancing included). |
+| GPU objects | Live textures, buffers, programs and framebuffers: a number that keeps growing is a leak. |
+| Canvas, resolution | The largest canvas in device pixels; the `devicePixelRatio` the sketch sees and the render scale (orange while adaptive resolution is below the chosen scale). |
+| JS heap | Chrome's coarse heap figure. |
+| WebGL contexts | Live contexts against the ~16 a page may keep (the oldest is lost past that); lost contexts are counted and logged with a hint. |
+
+**Quality** (saved on the layer, used in exports):
+
+- **Resolution** 100 / 75 / 50 / 25 %: the sketch sees `devicePixelRatio` = min(screen, cap) × scale, so a
+  heavy shader renders a quarter of the pixels at 50 %, scaled up by the browser.
+- **Pixel ratio cap** 1–3× (default 2).
+- **Adaptive**: while frames miss the target (30, 60 or 120 fps) or the sketch's JS + GPU time nears the
+  budget, the scale steps down 15 % at a time to the lowest you allow (75–25 %); after 1.5 s of calm (and
+  not within 4 s of a step down) it steps back up toward the chosen scale.
+
+Every change fires a `resize` event: read `devicePixelRatio` in your resize handler (three.js
+`renderer.setPixelRatio(devicePixelRatio)`, p5 `pixelDensity(displayDensity())`, canvas
+`canvas.width = innerWidth * devicePixelRatio`). The starters do; GLSL layers need nothing.
+
 ## Runtimes
 
 | Runtime | Code | Notes |
@@ -207,5 +235,5 @@ Sources:
   (`file://`). p5's friendly-error system is off in exports (production; it also fetches translations).
   Imports of full URLs are kept and need the network. Still to come: a fallback still frame per sketch.
 - **A frozen process lives until the tab closes.** The page can't kill it; the loop guard prevents almost all such cases.
-- **Planned (Phase 9):** TypeScript IntelliSense in a worker (`@types/three`, p5's types), an OffscreenCanvas
-  worker mode for three.js and GLSL, WebGPU, an asset library and npm imports.
+- **Planned (Phase 9.2–9.5):** an OffscreenCanvas worker mode for three.js and GLSL, WebGPU, an asset library,
+  npm imports and TypeScript IntelliSense (`@types/three`, p5's types).

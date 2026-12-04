@@ -143,6 +143,10 @@ export function runtimeBootstrap() {
   var runFrame = function () {
     var list = callbacks;
     callbacks = new Map();
+    var began = gpuBegin();
+    var t0 = realNow();
+    frameDraws = 0;
+    frameTris = 0;
     list.forEach(function (cb) {
       try {
         cb(vnow);
@@ -155,6 +159,11 @@ export function runtimeBootstrap() {
           });
       }
     });
+    cpuSum += realNow() - t0;
+    cpuFrames++;
+    drawSum += frameDraws;
+    triSum += frameTris;
+    gpuEnd(began);
     if (!firstFrameDone) {
       // exported pages show a still until the sketch has drawn
       firstFrameDone = true;
@@ -253,13 +262,170 @@ export function runtimeBootstrap() {
     var original = proto.getContext;
     proto.getContext = function (kind) {
       var ctx = original.apply(this, arguments);
-      if (ctx && /webgl|experimental-webgl/.test(String(kind)) && contexts.indexOf(ctx) < 0) contexts.push(ctx);
+      if (ctx && /webgl|experimental-webgl/.test(String(kind)) && contexts.indexOf(ctx) < 0) {
+        contexts.push(ctx);
+        if (this.addEventListener && !this.__psdcLost) {
+          this.__psdcLost = true;
+          this.addEventListener('webglcontextlost', function () {
+            if (disposing) return;
+            lost++;
+            queue.push({ level: 'warn', text: 'A WebGL context was lost (too many live contexts, or the GPU was reset). Browsers keep about 16 per page: reuse one renderer instead of creating one per run or resize.' });
+          });
+        }
+      }
       return ctx;
     };
   };
   track(window.HTMLCanvasElement && HTMLCanvasElement.prototype);
   track(window.OffscreenCanvas && OffscreenCanvas.prototype);
+
+  // ---- performance figures (Phase 9.1) ---------------------------------------------------------
+  // Draw calls, triangles and live WebGL objects are counted all the time (an increment per call);
+  // GPU time needs a timer query per frame, so it runs only while the HUD or adaptive resolution
+  // asks for it.
+  var cpuSum = 0;
+  var cpuFrames = 0;
+  var frameDraws = 0;
+  var frameTris = 0;
+  var drawSum = 0;
+  var triSum = 0;
+  var lost = 0;
+  var gpuWanted = false;
+  var gpuSum = 0;
+  var gpuFrames = 0;
+  var gpuSupported = false;
+  var live = { textures: 0, buffers: 0, programs: 0, framebuffers: 0 };
+  var liveSet = typeof WeakSet === 'function' ? new WeakSet() : null;
+  var tris = function (mode, count, instances) {
+    // TRIANGLES 4, TRIANGLE_STRIP 5, TRIANGLE_FAN 6
+    var n = mode === 4 ? Math.floor(count / 3) : mode === 5 || mode === 6 ? Math.max(0, count - 2) : 0;
+    return n * (instances || 1);
+  };
+  var instrument = function (proto) {
+    if (!proto) return;
+    var counted = function (name, key) {
+      var create = proto['create' + name];
+      var destroy = proto['delete' + name];
+      if (!create || !destroy) return;
+      proto['create' + name] = function () {
+        var o = create.apply(this, arguments);
+        if (o && liveSet && !liveSet.has(o)) {
+          liveSet.add(o);
+          live[key]++;
+        }
+        return o;
+      };
+      proto['delete' + name] = function (o) {
+        if (o && liveSet && liveSet.has(o)) {
+          liveSet.delete(o);
+          live[key]--;
+        }
+        return destroy.apply(this, arguments);
+      };
+    };
+    counted('Texture', 'textures');
+    counted('Buffer', 'buffers');
+    counted('Program', 'programs');
+    counted('Framebuffer', 'framebuffers');
+    var draw = function (name, countArg, instArg) {
+      var original = proto[name];
+      if (!original) return;
+      proto[name] = function (mode) {
+        frameDraws++;
+        frameTris += tris(mode, arguments[countArg], instArg >= 0 ? arguments[instArg] : 1);
+        return original.apply(this, arguments);
+      };
+    };
+    draw('drawArrays', 2, -1);
+    draw('drawElements', 1, -1);
+    draw('drawArraysInstanced', 2, 3);
+    draw('drawElementsInstanced', 1, 4);
+    draw('drawRangeElements', 3, -1);
+  };
+  instrument(window.WebGLRenderingContext && WebGLRenderingContext.prototype);
+  instrument(window.WebGL2RenderingContext && WebGL2RenderingContext.prototype);
+
+  // GPU time: one TIME_ELAPSED query around each frame, per WebGL 2 context; results arrive a
+  // frame or two later and are discarded when the GPU reports a disjoint (e.g. a clock change).
+  var timers = typeof WeakMap === 'function' ? new WeakMap() : null;
+  var timerOf = function (gl) {
+    if (!timers || typeof WebGL2RenderingContext === 'undefined' || !(gl instanceof WebGL2RenderingContext)) return null;
+    var t = timers.get(gl);
+    if (!t) {
+      var ext = null;
+      try {
+        ext = gl.getExtension('EXT_disjoint_timer_query_webgl2');
+      } catch (e) {
+        /* not available */
+      }
+      t = { ext: ext, pending: [] };
+      timers.set(gl, t);
+    }
+    return t.ext ? t : null;
+  };
+  var gpuCollect = function (gl, t) {
+    var frameGpu = 0;
+    var got = false;
+    while (t.pending.length) {
+      var q = t.pending[0];
+      if (!gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE)) break;
+      t.pending.shift();
+      var disjoint = gl.getParameter(t.ext.GPU_DISJOINT_EXT);
+      var ns = gl.getQueryParameter(q, gl.QUERY_RESULT);
+      gl.deleteQuery(q);
+      if (!disjoint) {
+        frameGpu += ns / 1e6;
+        got = true;
+      }
+    }
+    return got ? frameGpu : -1;
+  };
+  var gpuBegin = function () {
+    if (!gpuWanted || !contexts.length) return null;
+    var began = [];
+    var total = 0;
+    var any = false;
+    for (var i = 0; i < contexts.length; i++) {
+      var gl = contexts[i];
+      if (gl.isContextLost && gl.isContextLost()) continue;
+      var t = timerOf(gl);
+      if (!t) continue;
+      gpuSupported = true;
+      var ms = gpuCollect(gl, t);
+      if (ms >= 0) {
+        total += ms;
+        any = true;
+      }
+      if (t.pending.length > 4) continue; // results are late: don't pile up queries
+      try {
+        var q = gl.createQuery();
+        gl.beginQuery(t.ext.TIME_ELAPSED_EXT, q);
+        began.push({ gl: gl, t: t, q: q });
+      } catch (e) {
+        /* a query is already running (the sketch times itself) */
+      }
+    }
+    if (any) {
+      gpuSum += total;
+      gpuFrames++;
+    }
+    return began;
+  };
+  var gpuEnd = function (began) {
+    if (!began) return;
+    for (var i = 0; i < began.length; i++) {
+      var b = began[i];
+      try {
+        b.gl.endQuery(b.t.ext.TIME_ELAPSED_EXT);
+        b.t.pending.push(b.q);
+      } catch (e) {
+        /* context lost meanwhile */
+      }
+    }
+  };
+  var disposing = false;
   var releaseContexts = function () {
+    disposing = true;
     for (var i = 0; i < contexts.length; i++) {
       try {
         var ext = contexts[i].getExtension('WEBGL_lose_context');
@@ -307,7 +473,100 @@ export function runtimeBootstrap() {
       stats.p95 = Math.round(sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] * 10) / 10;
       stats.worst = Math.round(sorted[sorted.length - 1] * 10) / 10;
     }
-    send({ type: 'stats', stats: stats, paused: paused, contexts: contexts.length });
+    var perf = perfStats(s);
+    send({ type: 'stats', stats: stats, paused: paused, contexts: contexts.length, perf: perf });
+    adapt(stats, perf);
+  };
+  var round1 = function (v) {
+    return Math.round(v * 10) / 10;
+  };
+  var perfStats = function (s) {
+    var big = { width: 0, height: 0 };
+    var all = document.querySelectorAll('canvas');
+    for (var i = 0; i < all.length; i++) if (all[i].width * all[i].height > big.width * big.height) big = { width: all[i].width, height: all[i].height };
+    var n = Math.max(1, cpuFrames);
+    var p = {
+      cpu: round1(cpuSum / n),
+      drawCalls: Math.round(drawSum / n),
+      triangles: Math.round(triSum / n),
+      textures: live.textures,
+      buffers: live.buffers,
+      programs: live.programs,
+      framebuffers: live.framebuffers,
+      canvas: big,
+      dpr: Math.round(dprNow() * 100) / 100,
+      scale: Math.round(scaleNow * 100) / 100,
+      lost: lost,
+      samples: s.map(round1),
+    };
+    if (gpuWanted && gpuSupported && gpuFrames) p.gpu = round1(gpuSum / gpuFrames);
+    var mem = performance.memory;
+    if (mem && mem.usedJSHeapSize) p.heap = round1(mem.usedJSHeapSize / 1048576);
+    if (!cpuFrames) {
+      p.cpu = 0;
+      p.drawCalls = 0;
+      p.triangles = 0;
+    }
+    cpuSum = cpuFrames = drawSum = triSum = gpuSum = gpuFrames = 0;
+    return p;
+  };
+
+  // ---- render resolution (Phase 9.1) -------------------------------------------------------------
+  // The sketch sees devicePixelRatio = min(screen, cap) × scale. Adaptive resolution lowers the scale
+  // in steps while frames miss the target and raises it again when there is plenty of room, never
+  // above the chosen scale; every change fires a resize event so the sketch resizes its canvas.
+  var realDpr = window.devicePixelRatio || 1;
+  var dprCap = 2;
+  var render = { scale: 1, adaptive: false, minScale: 0.5, targetFps: 60 };
+  var scaleNow = 1;
+  var lastDown = 0;
+  var calm = 0;
+  var dprNow = function () {
+    return Math.min(realDpr, dprCap) * scaleNow;
+  };
+  var clampScale = function (v) {
+    return Math.max(0.1, Math.min(1, Math.round(v * 100) / 100));
+  };
+  var setRender = function (r) {
+    r = r || {};
+    render = {
+      scale: clampScale(r.scale > 0 ? r.scale : 1),
+      adaptive: !!r.adaptive,
+      minScale: clampScale(r.minScale > 0 ? r.minScale : 0.5),
+      targetFps: r.targetFps > 0 ? r.targetFps : 60,
+    };
+    if (render.minScale > render.scale) render.minScale = render.scale;
+    gpuWanted = hudOn || render.adaptive;
+  };
+  var applyScale = function (v) {
+    v = clampScale(v);
+    if (Math.abs(v - scaleNow) < 0.005) return;
+    scaleNow = v;
+    try {
+      window.dispatchEvent(new Event('resize'));
+    } catch (e) {
+      /* no listeners can fail us */
+    }
+  };
+  var hudOn = false;
+  var adapt = function (stats, perf) {
+    if (!render.adaptive || halted() || stats.frames < 1 || perf.samples.length < 8) return;
+    var budget = 1000 / render.targetFps;
+    var busy = perf.cpu + (perf.gpu || 0);
+    var now = realNow();
+    if (stats.avg > budget * 1.2 || busy > budget * 0.9) {
+      calm = 0;
+      if (scaleNow > render.minScale) {
+        lastDown = now;
+        applyScale(Math.max(render.minScale, scaleNow * 0.85));
+      }
+    } else if (stats.avg < budget * 1.08 && busy < budget * 0.5) {
+      // three calm windows (1.5 s) in a row, and not right after a step down
+      if (++calm >= 3 && now - lastDown > 4000 && scaleNow < render.scale) {
+        calm = 0;
+        applyScale(Math.min(render.scale, scaleNow * 1.12));
+      }
+    } else calm = 0;
   };
   setInterval(report, 500);
 
@@ -580,10 +839,13 @@ export function runtimeBootstrap() {
   };
 
   var run = function (msg) {
-    var realDpr = window.devicePixelRatio || 1;
-    var cap = msg.pixelRatio > 0 ? msg.pixelRatio : 2;
+    realDpr = window.devicePixelRatio || 1;
+    dprCap = msg.pixelRatio > 0 ? msg.pixelRatio : 2;
+    hudOn = !!msg.hud;
+    setRender(msg.render);
+    scaleNow = render.scale;
     try {
-      Object.defineProperty(window, 'devicePixelRatio', { configurable: true, get: function () { return Math.min(realDpr, cap); } });
+      Object.defineProperty(window, 'devicePixelRatio', { configurable: true, get: dprNow });
     } catch (e) {
       /* read-only in this browser: sketches see the real ratio */
     }
@@ -634,7 +896,7 @@ export function runtimeBootstrap() {
       playing: { get: function () { return timeInfo().playing; } },
     });
     if (msg.paused) paused = true;
-    if (!msg.standalone) scheduleMeter();
+    if (!msg.standalone || render.adaptive) scheduleMeter();
 
     var started = function () {
       send({ type: 'started', runtime: msg.runtime });
@@ -755,6 +1017,16 @@ export function runtimeBootstrap() {
       // the next frame, right after it draws; at once when no frame is coming (stopped, hidden, static)
       captureWanted = true;
       if (halted() || !callbacks.size) capture();
+    } else if (msg.type === 'hud') {
+      hudOn = !!msg.on;
+      gpuWanted = hudOn || render.adaptive;
+    } else if (msg.type === 'render') {
+      var before = render;
+      setRender(msg.render);
+      // a new chosen scale applies at once; adaptive keeps working below it
+      if (render.scale !== before.scale || !render.adaptive) applyScale(render.scale);
+      else if (scaleNow > render.scale) applyScale(render.scale);
+      else if (scaleNow < render.minScale) applyScale(render.minScale);
     } else if (msg.type === 'trigger') {
       (triggers[msg.name] || []).forEach(function (cb) {
         try {

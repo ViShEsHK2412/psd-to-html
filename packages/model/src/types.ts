@@ -406,6 +406,8 @@ export interface CodeNode extends NodeBase {
   params?: ParamSchema;
   /** the sketch's clock: real time or a fixed frame rate, duration and loop (Phase 8.4) */
   clock?: ClockSettings;
+  /** render resolution and adaptive quality (Phase 9.1) */
+  quality?: RenderSettings;
 }
 
 /** One sketch parameter (psdc.params). `value` is the declared default; the current value is in `props`. */
@@ -435,6 +437,22 @@ export interface ClockSettings {
 }
 
 export const DEFAULT_CLOCK: ClockSettings = { mode: 'realtime', fps: 60, duration: 0, loop: false };
+
+/**
+ * How a sketch renders (Phase 9.1). The canvas resolution is the layer's size × devicePixelRatio,
+ * where the sketch sees devicePixelRatio = min(screen ratio, pixelRatio cap) × scale.
+ * `adaptive` lowers the scale (down to `minScale`) while frames take longer than 1/targetFps and
+ * raises it back (up to `scale`) when there is room; each change fires a `resize` event.
+ */
+export interface RenderSettings {
+  /** 0.25–1 (default 1) */
+  scale?: number;
+  adaptive?: boolean;
+  /** lowest adaptive scale (default 0.5) */
+  minScale?: number;
+  /** frame rate the adaptive scale aims for (default 60) */
+  targetFps?: number;
+}
 
 export type SketchLanguage = 'js' | 'ts' | 'jsx' | 'tsx';
 

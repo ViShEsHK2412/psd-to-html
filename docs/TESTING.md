@@ -81,6 +81,12 @@ extension and referenced; embedded fonts replace fonts.css; the single-file page
 sketches through escaped `srcdoc` in sandboxed frames, and embedded fonts without a Google link. In the lab: a
 single-file export with WebP and embedded subset fonts, and a sketch export with its still frame, opened and run.
 
+Performance and resolution (`runtime.browser.test.ts`, Phase 9.1): the three.js starter reports exactly one draw call
+and 24 576 triangles per frame, live WebGL objects, its canvas size and frame samples, and a GPU time once asked
+(when the GPU supports timer queries); a sketch at 50 % renders 160 × 120 in a 320 × 240 box and resizes live to 25 %
+and back with a `resize` event; adaptive resolution steps a 40 ms-per-frame sketch down to its lowest scale; a lost
+WebGL context is counted and logged. In the lab: the HUD and Quality popover on the three.js starter.
+
 Code-layer export (`packages/code-runtime/test/export.browser.test.ts`): an exported project with a three.js,
 three.js + OrbitControls, p5, q5, GLSL, canvas, PixiJS and Matter.js sketch is written to disk and opened via `file://` in Chrome:
 every sketch starts with no errors, draws, and nothing is requested from the network. Every starter template

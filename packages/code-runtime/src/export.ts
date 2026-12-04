@@ -95,7 +95,7 @@ async function inlineModules(code: string, read: LibraryReader): Promise<{ code:
  * data URL) shows until the sketch has drawn its first frame.
  */
 export async function exportSketchPage(
-  node: Pick<CodeNode, 'name' | 'runtime' | 'code' | 'props' | 'pixelRatio' | 'clock' | 'language' | 'files'>,
+  node: Pick<CodeNode, 'name' | 'runtime' | 'code' | 'props' | 'pixelRatio' | 'clock' | 'language' | 'files' | 'quality'>,
   read: LibraryReader,
   opts: { poster?: string } = {},
 ): Promise<SketchExport> {
@@ -109,6 +109,7 @@ export async function exportSketchPage(
     libs: { three: '', threeAddons: '', p5: '' },
     standalone: true,
     clock: node.clock,
+    render: node.quality,
   };
   // TS / JSX → JavaScript; extra files only for module sketches (p5 and q5 load one classic script)
   const classic = runtime === 'p5' || runtime === 'q5';

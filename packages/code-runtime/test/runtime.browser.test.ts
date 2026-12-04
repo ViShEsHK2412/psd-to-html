@@ -47,7 +47,7 @@ const HOST_HTML = `<!doctype html><meta charset="utf-8"><body style="margin:0">
       libs: { three: libOrigin + '/lib/three/three.module.js', threeAddons: libOrigin + '/lib/three-addons/', p5: libOrigin + '/lib/p5/p5.min.js', q5: libOrigin + '/lib/q5/q5.js', vendor: libOrigin + '/vendor/' },
       watchdogMs,
       onStatus: (s) => log.status.push(s),
-      onStats: (s, i) => log.stats.push({ ...s, contexts: i.contexts }),
+      onStats: (s, i) => log.stats.push({ ...s, contexts: i.contexts, perf: i.perf }),
       onError: (e) => log.errors.push(e),
       onConsole: (entries) => log.console.push(...entries),
       onTime: (t) => { log.time = t; },
@@ -95,7 +95,8 @@ function serve(req: import('node:http').IncomingMessage, res: import('node:http'
 }
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const log = () => page.evaluate(() => (window as unknown as { __log: { status: string[]; stats: { fps: number; frames: number; contexts: number }[]; errors: { message: string; line: number; kind: string }[]; console: { level: string; text: string }[] } }).__log);
+type Perf = { cpu: number; gpu?: number; drawCalls: number; triangles: number; textures: number; buffers: number; programs: number; canvas: { width: number; height: number }; dpr: number; scale: number; lost: number; samples: number[] };
+const log = () => page.evaluate(() => (window as unknown as { __log: { status: string[]; stats: { fps: number; frames: number; contexts: number; perf?: Perf }[]; errors: { message: string; line: number; kind: string }[]; console: { level: string; text: string }[] } }).__log);
 const resetLog = () => page.evaluate(() => Object.assign((window as unknown as { __log: object }).__log, { status: [], stats: [], errors: [], console: [] }));
 /** Runs a sketch; JS code goes through the loop guard like in the editor unless `raw`. */
 const run = (spec: { runtime: string; code: string; props?: object }, raw = false) =>
@@ -509,4 +510,73 @@ describe('TypeScript, JSX, several files and React Three Fiber (Phase 6)', () =>
     expect(await until(async () => (await log()).stats.some((s) => s.frames > 10 && s.contexts === 1), 15_000)).toBe(true);
     expect((await log()).errors).toEqual([]);
   }, 40_000);
+});
+
+describe('performance figures and render resolution (Phase 9.1)', () => {
+  const hostCall = (fn: string, arg?: unknown) => page.evaluate(([f, a]) => (window as unknown as { host: Record<string, (x: unknown) => void> }).host[f as string]!(a), [fn, arg] as const);
+  const lastPerf = async () => (await log()).stats.at(-1)?.perf;
+
+  it('counts draw calls, triangles and WebGL objects, and measures GPU time while asked', async () => {
+    if (!browser) return;
+    await resetLog();
+    await run({ runtime: 'three', code: TEMPLATES.three.code, props: TEMPLATES.three.props });
+    // one torus knot: 256 × 48 segments → 24 576 triangles, in one draw call per frame (the first
+    // window can include frames from before the scene started drawing, so wait for a full one)
+    expect(await until(async () => (await lastPerf())?.triangles === 256 * 48 * 2)).toBe(true);
+    const p = (await lastPerf())!;
+    expect(p.drawCalls).toBe(1);
+    expect(p.textures + p.buffers).toBeGreaterThan(0);
+    expect(p.programs).toBeGreaterThanOrEqual(1);
+    expect(p.canvas).toEqual({ width: 320, height: 240 });
+    expect(p.cpu).toBeGreaterThanOrEqual(0);
+    expect(p.samples.length).toBeGreaterThan(5);
+    expect(p.gpu).toBeUndefined(); // not asked for
+    await hostCall('setHud', true);
+    // timer queries exist in desktop Chrome; when the GPU can't time, gpu stays undefined
+    const supported = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2')?.getExtension('EXT_disjoint_timer_query_webgl2'));
+    if (supported) expect(await until(async () => typeof (await lastPerf())?.gpu === 'number')).toBe(true);
+    await hostCall('setHud', false);
+    expect((await log()).errors).toEqual([]);
+  }, 30_000);
+
+  it('renders at a lower resolution, and changes it live with a resize event', async () => {
+    if (!browser) return;
+    await resetLog();
+    const code = `const c = document.createElement('canvas'); document.body.append(c);
+const size = () => { c.width = Math.round(innerWidth * devicePixelRatio); c.height = Math.round(innerHeight * devicePixelRatio); console.log('size ' + c.width + 'x' + c.height); };
+size(); addEventListener('resize', size);
+requestAnimationFrame(function f() { requestAnimationFrame(f); });`;
+    await page.evaluate((s) => (window as unknown as { host: { run(s: object): void } }).host.run(s), { runtime: 'canvas', code, render: { scale: 0.5 } });
+    expect(await until(async () => (await log()).console.some((m) => m.text === 'size 160x120'))).toBe(true);
+    expect(await until(async () => (await lastPerf())?.scale === 0.5)).toBe(true);
+    await hostCall('setRender', { scale: 0.25 });
+    expect(await until(async () => (await log()).console.some((m) => m.text === 'size 80x60'))).toBe(true);
+    await hostCall('setRender', {});
+    expect(await until(async () => (await log()).console.some((m) => m.text === 'size 320x240'))).toBe(true);
+  }, 30_000);
+
+  it('lowers the resolution while frames are slow (adaptive), down to the lowest scale', async () => {
+    if (!browser) return;
+    await resetLog();
+    // 40 ms of work per frame against a 60 fps target
+    const code = `const c = document.createElement('canvas'); document.body.append(c);
+addEventListener('resize', () => console.log('dpr ' + devicePixelRatio));
+requestAnimationFrame(function f() { const end = __psdcNow() + 40; while (__psdcNow() < end) {} requestAnimationFrame(f); }); // psdc-noprotect`;
+    await page.evaluate((s) => (window as unknown as { host: { run(s: object): void } }).host.run(s), { runtime: 'canvas', code, render: { adaptive: true, minScale: 0.5 } });
+    expect(await until(async () => (await lastPerf())?.scale === 0.5, 15_000)).toBe(true);
+    const l = await log();
+    expect(l.console.filter((m) => m.text.startsWith('dpr ')).length).toBeGreaterThanOrEqual(2); // stepped down
+    expect(l.console.at(-1)?.text).toBe('dpr 0.5');
+    expect(l.errors).toEqual([]);
+  }, 30_000);
+
+  it('reports a lost WebGL context with a warning', async () => {
+    if (!browser) return;
+    await resetLog();
+    await run({ runtime: 'canvas', code: `const gl = document.createElement('canvas').getContext('webgl2');
+setTimeout(() => gl.getExtension('WEBGL_lose_context').loseContext(), 300);
+requestAnimationFrame(function f() { requestAnimationFrame(f); });` });
+    expect(await until(async () => ((await lastPerf())?.lost ?? 0) === 1)).toBe(true);
+    expect((await log()).console.some((m) => m.level === 'warn' && /WebGL context was lost/.test(m.text))).toBe(true);
+  }, 30_000);
 });

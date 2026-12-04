@@ -33,15 +33,16 @@ scene.add(light);
 
 psdc.onProps((p) => material.color.set(p.color));
 
+// resize also fires when the render resolution changes (adaptive quality): re-read devicePixelRatio
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
+  renderer.setPixelRatio(devicePixelRatio);
   renderer.setSize(innerWidth, innerHeight);
 });
 
-const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
-  const t = clock.getElapsedTime() * psdc.props.speed;
+  const t = psdc.time * psdc.props.speed; // the sketch clock: pause, step and seek follow it
   knot.rotation.set(t * 0.4, t * 0.6, 0);
   renderer.render(scene, camera);
 });
@@ -73,6 +74,7 @@ function draw() {
 }
 
 function windowResized() {
+  pixelDensity(Math.min(2, displayDensity())); // the render resolution can change too
   resizeCanvas(windowWidth, windowHeight);
 }
 `,

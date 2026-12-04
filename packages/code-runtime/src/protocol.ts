@@ -4,9 +4,9 @@
  * Everything crosses a process boundary via postMessage, so messages are small and infrequent:
  * stats are batched twice per second, console output is batched and capped.
  */
-import type { ClockSettings, CodeRuntime, ParamSchema } from '@psdc/model';
+import type { ClockSettings, CodeRuntime, ParamSchema, RenderSettings } from '@psdc/model';
 
-export type { ClockSettings, ParamSchema };
+export type { ClockSettings, ParamSchema, RenderSettings };
 
 /** Every code layer runtime (React Three Fiber runs as a module sketch). */
 export type SketchRuntime = CodeRuntime;
@@ -34,6 +34,10 @@ export interface RunMessage {
   startFrame?: number;
   /** start with the transport stopped (time stands still until play or step) */
   stopped?: boolean;
+  /** render resolution and adaptive quality */
+  render?: RenderSettings;
+  /** measure GPU time from the start (the performance HUD is open) */
+  hud?: boolean;
 }
 
 export interface LibraryUrls {
@@ -62,7 +66,11 @@ export type HostMessage =
   /** a button parameter was pressed: psdc.on(name, …) listeners run */
   | { type: 'trigger'; name: string }
   /** capture the sketch's current frame (a still for exports and thumbnails) */
-  | { type: 'capture' };
+  | { type: 'capture' }
+  /** measure GPU time (the performance HUD is open) or stop */
+  | { type: 'hud'; on: boolean }
+  /** new render settings, applied live (a changed resolution fires `resize` in the sketch) */
+  | { type: 'render'; render: RenderSettings };
 
 export interface FrameStats {
   /** frames per second over the last window */
@@ -75,6 +83,41 @@ export interface FrameStats {
   worst: number;
   /** total frames since the sketch started */
   frames: number;
+}
+
+/**
+ * What a sketch costs (Phase 9.1), averaged per frame over the last stats window (~0.5 s). GPU
+ * time needs a timer query per frame, so it is measured only while asked for (`hud`) or while
+ * adaptive resolution uses it; everything else is counted all the time.
+ */
+export interface PerfStats {
+  /** the sketch's JavaScript per frame (its animation-frame callbacks), ms */
+  cpu: number;
+  /** GPU time per frame across its WebGL 2 contexts, ms (undefined: not measured or not supported) */
+  gpu?: number;
+  /** WebGL draw calls per frame */
+  drawCalls: number;
+  /** triangles drawn per frame (WebGL) */
+  triangles: number;
+  /** live WebGL objects */
+  textures: number;
+  buffers: number;
+  programs: number;
+  framebuffers: number;
+  /** the largest canvas, device pixels */
+  canvas: { width: number; height: number };
+  /** devicePixelRatio the sketch sees now (cap × scale) */
+  dpr: number;
+  /** the render scale now (lower than the setting while adaptive resolution is saving time) */
+  scale: number;
+  /** JavaScript heap in use, MB (Chrome only; coarse) */
+  heap?: number;
+  /** WebGL contexts lost since the start (too many contexts, or a GPU reset) */
+  lost: number;
+  /** frame times of the window, ms (for a graph) */
+  samples: number[];
+  /** the sketch renders in a background thread (Phase 9.2) */
+  worker?: boolean;
 }
 
 export interface SketchError {
@@ -90,7 +133,7 @@ export type LogLevel = 'log' | 'info' | 'warn' | 'error';
 export type RuntimeMessage =
   | { type: 'ready' }
   | { type: 'started'; runtime: SketchRuntime }
-  | { type: 'stats'; stats: FrameStats; paused: boolean; contexts: number }
+  | { type: 'stats'; stats: FrameStats; paused: boolean; contexts: number; perf?: PerfStats }
   | { type: 'error'; error: SketchError }
   | { type: 'console'; entries: { level: LogLevel; text: string }[]; dropped: number }
   | { type: 'disposed' }

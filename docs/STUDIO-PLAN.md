@@ -104,12 +104,16 @@ Rounds are ordered by value; each ends tested, documented, committed and pushed,
   show grid, Ctrl+R rulers, Shift+Ctrl+; snap. Guides and grid are saved per document and never
   exported. The current snapping (`snapRect` in editor-core) extends to these targets.
 
-### Phase 9 — Heavy 3D
-- Worker rendering (OffscreenCanvas) for three.js/GLSL sketches; resolution scale and adaptive dpr.
-- WebGPURenderer opt-in (TSL) with automatic WebGL 2 fallback; p5 WebGPU mode opt-in.
-- Asset library + loaders (glTF/Draco/KTX2/meshopt, HDR/EXR env maps), `psdc.asset()`.
-- npm imports for sketches; TypeScript IntelliSense for three/p5 in the editor.
-- Performance HUD (GPU timer queries, draw calls, memory), context budget.
+### Phase 9 — Heavy 3D (in parts)
+- **9.1 Measure and scale** ✅: performance HUD (frame graph, the sketch's own JS time, GPU time from
+  WebGL 2 timer queries, draw calls, triangles, live WebGL objects, canvas size, JS heap, the WebGL
+  context budget with lost-context warnings); render resolution (100/75/50/25 %), pixel-ratio cap and
+  adaptive resolution (aim for 30/60/120 fps, lowest 75–25 %), saved on the layer and used in exports.
+- **9.2 Background thread**: OffscreenCanvas worker rendering for GLSL (automatic) and three.js (opt-in,
+  with a DOM element stand-in so OrbitControls works); the clock, transport, params and HUD in the worker.
+- **9.3 WebGPU**: WebGPURenderer opt-in (TSL) with automatic WebGL 2 fallback; p5 WebGPU mode opt-in.
+- **9.4 Assets**: asset library + loaders (glTF/Draco/KTX2/meshopt, HDR/EXR env maps), `psdc.asset()`.
+- **9.5 Code intelligence**: npm imports for sketches; TypeScript IntelliSense for three/p5 in the editor.
 
 ### Phase 10 — Output (high-quality image and video)
 

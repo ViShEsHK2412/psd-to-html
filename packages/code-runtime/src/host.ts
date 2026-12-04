@@ -13,6 +13,8 @@ import {
   isRuntimeMessage,
   type ClockSettings,
   type ParamSchema,
+  type PerfStats,
+  type RenderSettings,
   type SketchTime,
   type FrameStats,
   type HostMessage,
@@ -36,6 +38,8 @@ export interface SketchSpec {
   stopped?: boolean;
   /** extra modules of a multi-file sketch (specifier → compiled code) */
   files?: Record<string, string>;
+  /** render resolution and adaptive quality */
+  render?: RenderSettings;
 }
 
 export interface PreviewHostOptions {
@@ -57,7 +61,7 @@ export interface PreviewHostOptions {
   /** extra iframe attributes, e.g. a title */
   title?: string;
   onStatus?: (status: PreviewStatus) => void;
-  onStats?: (stats: FrameStats, info: { contexts: number }) => void;
+  onStats?: (stats: FrameStats, info: { contexts: number; perf?: PerfStats }) => void;
   onError?: (error: SketchError) => void;
   onConsole?: (entries: { level: LogLevel; text: string }[], dropped: number) => void;
   /** the sketch's clock moved (~10×/s while it runs, and after every transport action) */
@@ -94,6 +98,8 @@ export class PreviewHost {
   /** a run that seeks before showing: where it starts, and the previous frame kept on screen until then */
   private startFrame = 0;
   private previous: HTMLIFrameElement | undefined;
+  /** GPU time is measured (the performance HUD is open) */
+  private hud = false;
   private captureWaiters: ((v: { image: string; width: number; height: number } | undefined) => void)[] = [];
 
   constructor(opts: PreviewHostOptions) {
@@ -184,6 +190,18 @@ export class PreviewHost {
       this.captureWaiters.push(done);
       this.post({ type: 'capture' });
     });
+  }
+
+  /** Measures GPU time while the performance HUD is open (kept across runs). */
+  setHud(on: boolean): void {
+    this.hud = on;
+    this.post({ type: 'hud', on });
+  }
+
+  /** New render resolution / adaptive settings, applied live. */
+  setRender(render: RenderSettings | undefined): void {
+    if (this.spec) this.spec = { ...this.spec, render };
+    this.post({ type: 'render', render: render ?? {} });
   }
 
   /** Presses a button parameter. */
@@ -345,6 +363,8 @@ export class PreviewHost {
           files: this.spec.files && Object.fromEntries(Object.entries(this.spec.files).map(([k, v]) => [k, this.opts.transform ? safe(() => this.opts.transform!(v, this.spec!.runtime), v) : v])),
           startFrame: this.startFrame || undefined,
           stopped: this.stopped || undefined,
+          render: this.spec.render,
+          hud: this.hud || undefined,
         });
         break;
       case 'started':
@@ -352,7 +372,7 @@ export class PreviewHost {
         break;
       case 'stats':
         if (this.status === 'loading' && msg.stats.frames > 0) this.setStatus(this.userPaused ? 'paused' : 'running');
-        this.opts.onStats?.(msg.stats, { contexts: msg.contexts });
+        this.opts.onStats?.(msg.stats, { contexts: msg.contexts, perf: msg.perf });
         break;
       case 'error':
         this.reveal();

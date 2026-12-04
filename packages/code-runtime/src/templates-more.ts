@@ -188,6 +188,7 @@ function draw() {
 }
 
 function windowResized() {
+  pixelDensity(Math.min(2, displayDensity())); // the render resolution can change too
   resizeCanvas(windowWidth, windowHeight);
 }
 `,
@@ -202,6 +203,7 @@ function windowResized() {
 const app = new Application();
 await app.init({ resizeTo: window, backgroundAlpha: 0, antialias: true, resolution: devicePixelRatio, autoDensity: true });
 document.body.append(app.canvas);
+addEventListener('resize', () => (app.renderer.resolution = devicePixelRatio)); // render resolution changes
 
 const dots = [];
 for (let i = 0; i < psdc.props.count; i++) {
@@ -360,6 +362,7 @@ const mesh = new Mesh(gl, { geometry: new Box(gl, { width: 2, height: 2, depth: 
 mesh.setParent(scene);
 
 function resize() {
+  renderer.dpr = devicePixelRatio; // the render resolution can change (adaptive quality)
   renderer.setSize(innerWidth, innerHeight);
   camera.perspective({ aspect: gl.canvas.width / gl.canvas.height });
 }
@@ -462,7 +465,10 @@ engine.runRenderLoop(() => {
   knot.rotation.y += 0.01;
   scene.render();
 });
-addEventListener('resize', () => engine.resize());
+addEventListener('resize', () => {
+  engine.setHardwareScalingLevel(1 / devicePixelRatio); // the render resolution can change
+  engine.resize();
+});
 `,
   },
   matter: {
