@@ -68,6 +68,23 @@ function writeAtomic(path: string, data: string | Uint8Array): void {
   renameSync(tmp, path);
 }
 
+/**
+ * Renames a folder, retrying for about a second: on Windows a folder can't move while something
+ * holds it open for a moment (a file watcher closing, the search indexer, an antivirus scan).
+ */
+function moveDir(from: string, to: string): void {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      renameSync(from, to);
+      return;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (attempt >= 10 || (code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES')) throw err;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    }
+  }
+}
+
 export function slugify(name: string): string {
   return (
     name
@@ -96,6 +113,8 @@ export class ProjectStore {
   readonly root: string;
   /** what this process last wrote to (or read from) each sketch file: its own writes aren't changes */
   private known = new Map<string, string>();
+  /** live sketch watchers per project (stopped before the folder moves) */
+  private watchers = new Map<string, Set<() => void>>();
   constructor(root: string = defaultProjectsRoot()) {
     this.root = root;
   }
@@ -175,7 +194,8 @@ export class ProjectStore {
     const trashId = `${id}--${deleted.replace(/[^0-9]/g, '').slice(0, 14)}`;
     const td = join(this.root, '.trash');
     mkdirSync(td, { recursive: true });
-    renameSync(this.dir(id), join(td, trashId));
+    this.unwatch(id);
+    moveDir(this.dir(id), join(td, trashId));
     writeAtomic(join(td, trashId, 'trashed.json'), JSON.stringify({ deleted }, null, 2));
     return { ...meta, trashId, deleted };
   }
@@ -206,7 +226,7 @@ export class ProjectStore {
     let id = base;
     for (let n = 2; existsSync(join(this.root, id)); n++) id = `${base}-${n}`;
     rmSync(join(from, 'trashed.json'), { force: true });
-    renameSync(from, join(this.root, id));
+    moveDir(from, join(this.root, id));
     return this.touch(id);
   }
 
@@ -415,10 +435,21 @@ export class ProjectStore {
       clearTimeout(timers.get(file));
       timers.set(file, setTimeout(() => check(file), 80));
     });
-    return () => {
+    const stop = () => {
       watcher.close();
       for (const t of timers.values()) clearTimeout(t);
+      this.watchers.get(id)?.delete(stop);
     };
+    let set = this.watchers.get(id);
+    if (!set) this.watchers.set(id, (set = new Set()));
+    set.add(stop);
+    return stop;
+  }
+
+  /** Stops every sketch watcher of a project (Windows can't move or delete a watched folder). */
+  private unwatch(id: string): void {
+    for (const stop of [...(this.watchers.get(id) ?? [])]) stop();
+    this.watchers.delete(id);
   }
 
   /** Deletes asset files no saved document (current or snapshot) references. Returns how many. */

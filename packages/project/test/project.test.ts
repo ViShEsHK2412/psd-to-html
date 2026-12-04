@@ -281,3 +281,19 @@ describe('multi-file and TypeScript sketches on disk (Phase 6)', () => {
     expect(existsSync(join(dir, 'waves', 'util.js'))).toBe(true);
   });
 });
+
+describe('trash while sketches are watched', () => {
+  let root: string;
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+  it('stops the project watchers first, so the folder can move (Windows locks watched folders)', () => {
+    const s = new ProjectStore((root = mkdtempSync(join(tmpdir(), 'psdc-watch-trash-'))));
+    const { id } = s.create({ name: 'Watched', kind: 'sketch', width: 10, height: 10 });
+    const stop = s.watchSketches(id, () => undefined);
+    s.watchSketches(id, () => undefined); // a second open stream
+    const t = s.trash(id);
+    expect(s.list()).toEqual([]);
+    expect(existsSync(join(root, '.trash', t.trashId, 'project.json'))).toBe(true);
+    stop(); // stopping an already-stopped watcher is harmless
+    expect(s.restore(t.trashId).id).toBe(id);
+  });
+});
