@@ -6,6 +6,7 @@
  *   <root>/<id>/assets/*.png          image assets, written once, never changed
  *   <root>/<id>/snapshots/<sid>/      snapshot.json (label, date) + document.json
  *   <root>/<id>/sketches/*.js|.frag   each code layer's source, two-way: edit it in any editor (8.3)
+ *   <root>/<id>/library/<name>        the asset library: files sketches load with psdc.asset() (9.4)
  *
  * Writes are atomic (temp file + rename), so a crash mid-save leaves the previous version intact.
  * Ids and file names are validated, so requests can't reach outside the project folder.
@@ -15,6 +16,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DOCUMENT_FORMAT } from './format.ts';
 import type { DocumentFile } from './pack.ts';
+import { LIBRARY_MAX_BYTES, libraryNameProblem, libraryType, type LibraryFile, type LibraryListing } from './library.ts';
 
 export const PROJECT_FORMAT = 'psdc-project';
 
@@ -284,6 +286,75 @@ export class ProjectStore {
     const p = this.assetPath(id, file);
     if (!existsSync(p)) throw new ProjectError(`No asset ${file}`, 404);
     return readFileSync(p);
+  }
+
+  // ---- asset library (Phase 9.4): library/<name>, files sketches load with psdc.asset() ----------
+
+  /** The library folder (created on first use). */
+  libraryDir(id: string): string {
+    const d = join(this.dir(id), 'library');
+    mkdirSync(d, { recursive: true });
+    return d;
+  }
+
+  /** Path of a library file (validated name; it may not exist yet). */
+  libraryFilePath(id: string, name: string): string {
+    const problem = libraryNameProblem(name);
+    if (problem) throw new ProjectError(`${name}: ${problem}`);
+    return join(this.libraryDir(id), name);
+  }
+
+  /** The library's files by name, and a version that changes with any add, replace or delete. */
+  library(id: string): LibraryListing {
+    const d = join(this.dir(id), 'library');
+    const files: LibraryFile[] = [];
+    if (existsSync(d)) {
+      for (const name of readdirSync(d)) {
+        if (libraryNameProblem(name)) continue; // temp files, folders, types sketches can't use
+        const st = statSync(join(d, name), { throwIfNoEntry: false });
+        if (!st?.isFile()) continue;
+        files.push({ name, size: st.size, modified: Math.round(st.mtimeMs), kind: libraryType(name)!.kind });
+      }
+    }
+    files.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+    // names and dates together: a rename, a replacement or a removal all give a new version
+    let h = 2166136261;
+    for (const f of files) for (const ch of `${f.name}\u0000${f.size}\u0000${f.modified}\u0001`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+    return { version: files.length ? (h >>> 0).toString(36) : '0', files };
+  }
+
+  /** Adds or replaces a library file. */
+  writeLibraryFile(id: string, name: string, bytes: Uint8Array): LibraryFile {
+    const p = this.libraryFilePath(id, name);
+    if (bytes.byteLength > LIBRARY_MAX_BYTES) throw new ProjectError(`${name} is larger than ${LIBRARY_MAX_BYTES / 1024 ** 3} GB`, 413);
+    writeAtomic(p, bytes);
+    const st = statSync(p);
+    return { name, size: st.size, modified: Math.round(st.mtimeMs), kind: libraryType(name)!.kind };
+  }
+
+  /** An existing library file's path (404 when it isn't there). */
+  libraryFile(id: string, name: string): { path: string; size: number; mime: string } {
+    const p = this.libraryFilePath(id, name);
+    const st = statSync(p, { throwIfNoEntry: false });
+    if (!st?.isFile()) throw new ProjectError(`No file ${name} in the library`, 404);
+    return { path: p, size: st.size, mime: libraryType(name)!.mime };
+  }
+
+  deleteLibraryFile(id: string, name: string): void {
+    const p = this.libraryFilePath(id, name);
+    if (!existsSync(p)) throw new ProjectError(`No file ${name} in the library`, 404);
+    rmSync(p, { force: true });
+  }
+
+  /** Renames a library file (fails when the new name is taken, unless only its case changes). */
+  renameLibraryFile(id: string, name: string, to: string): LibraryFile {
+    const from = this.libraryFilePath(id, name);
+    const dest = this.libraryFilePath(id, to);
+    if (!existsSync(from)) throw new ProjectError(`No file ${name} in the library`, 404);
+    if (existsSync(dest) && name.toLowerCase() !== to.toLowerCase()) throw new ProjectError(`The library already has ${to}`, 409);
+    renameSync(from, dest);
+    const st = statSync(dest);
+    return { name: to, size: st.size, modified: Math.round(st.mtimeMs), kind: libraryType(to)!.kind };
   }
 
   /** Saves the current document.json as a snapshot. */

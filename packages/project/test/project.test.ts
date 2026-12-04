@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { encode } from 'fast-png';
 import { appendChild, nodeDefaults, type ImageAsset, type ImageNode } from '@psdc/model';
-import { blankDocument, decodePng, encodePng, packDocument, unpackDocument, PRESETS } from '../src/index.ts';
+import { blankDocument, decodePng, encodePng, libraryNameFor, libraryNameProblem, packDocument, unpackDocument, PRESETS } from '../src/index.ts';
 import { ProjectStore, slugify } from '../src/store.node.ts';
 
 function noise(w: number, h: number, seed = 1): Uint8ClampedArray {
@@ -295,5 +295,55 @@ describe('trash while sketches are watched', () => {
     expect(existsSync(join(root, '.trash', t.trashId, 'project.json'))).toBe(true);
     stop(); // stopping an already-stopped watcher is harmless
     expect(s.restore(t.trashId).id).toBe(id);
+  });
+});
+
+describe('asset library (Phase 9.4)', () => {
+  let root: string;
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  it('adds, lists, replaces, renames and deletes files, with a version that follows every change', async () => {
+    const s = new ProjectStore((root = mkdtempSync(join(tmpdir(), 'psdc-library-'))));
+    const { id } = s.create({ name: 'Models', kind: 'sketch', width: 10, height: 10 });
+    expect(s.library(id)).toEqual({ version: '0', files: [] });
+    s.writeLibraryFile(id, 'robot.glb', new Uint8Array([1, 2, 3]));
+    s.writeLibraryFile(id, 'Studio Sky.hdr', new Uint8Array(10));
+    const v1 = s.library(id);
+    expect(v1.files.map((f) => [f.name, f.size, f.kind])).toEqual([
+      ['robot.glb', 3, 'model'],
+      ['Studio Sky.hdr', 10, 'environment'],
+    ]);
+    expect(s.libraryFile(id, 'robot.glb')).toMatchObject({ size: 3, mime: 'model/gltf-binary' });
+    // files put in the folder by hand show up; ones the library can't take don't
+    writeFileSync(join(s.libraryDir(id), 'noise.png'), new Uint8Array(4));
+    writeFileSync(join(s.libraryDir(id), 'notes.docx'), new Uint8Array(4));
+    const v2 = s.library(id);
+    expect(v2.files.map((f) => f.name)).toEqual(['noise.png', 'robot.glb', 'Studio Sky.hdr']);
+    expect(v2.version).not.toBe(v1.version);
+    s.writeLibraryFile(id, 'robot.glb', new Uint8Array([1, 2, 3, 4]));
+    const v3 = s.library(id);
+    expect(v3.version).not.toBe(v2.version);
+    expect(s.renameLibraryFile(id, 'robot.glb', 'Robot.glb').name).toBe('Robot.glb');
+    expect(() => s.renameLibraryFile(id, 'Robot.glb', 'noise.png')).toThrow('already has');
+    s.deleteLibraryFile(id, 'noise.png');
+    expect(s.library(id).files.map((f) => f.name)).toEqual(['Robot.glb', 'Studio Sky.hdr']);
+    // names stay inside the folder and to types sketches can load
+    for (const bad of ['../x.png', 'a/b.png', '.hidden.png', 'x.exe', 'con.png', 'trail.png ']) expect(() => s.writeLibraryFile(id, bad, new Uint8Array(1)), bad).toThrow();
+    expect(() => s.libraryFile(id, 'gone.png')).toThrow('No file gone.png');
+    // a duplicate keeps the library; gc leaves it alone
+    const copy = s.duplicate(id);
+    expect(s.library(copy.id).files.map((f) => f.name)).toEqual(['Robot.glb', 'Studio Sky.hdr']);
+    expect(s.gc(id)).toBe(0);
+    expect(s.library(id).files.length).toBe(2);
+  });
+
+  it('cleans dropped file names into library names', () => {
+    expect(libraryNameFor('My Robot (final).GLB')).toBe('My Robot (final).glb'); // extensions lower case
+    expect(libraryNameFor('café/sky#1.hdr')).toBe('cafe-sky-1.hdr');
+    expect(libraryNameFor('..env.exr')).toBe('env.exr');
+    expect(libraryNameFor('con.png')).toBe('file-con.png');
+    expect(libraryNameFor('report.docx')).toBeUndefined();
+    expect(libraryNameProblem('ok name.png')).toBeUndefined();
+    expect(libraryNameProblem('model.blend')).toMatch(/doesn't take \.blend/);
   });
 });
