@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, readdirSync, utimesSync } from 'node:fs';
+import { mkdtempSync, rmSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -164,5 +164,53 @@ describe('store', () => {
     expect(() => s.readDocument('../etc')).toThrow('Invalid project id');
     expect(() => s.readSnapshot(id, '..')).toThrow('Invalid snapshot id');
     expect(slugify('  Ünïcode — Name ')).toBe('unicode-name');
+  });
+});
+
+describe('sketch files (Phase 8.3)', () => {
+  let root: string;
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+  const code = (id: string, name: string, runtime: string, src: string, entry = '') =>
+    ({ ...nodeDefaults(), id, name, parent: 'stage', type: 'code', runtime, entry, code: src, props: {} }) as never;
+  const docWith = (...nodes: ReturnType<typeof code>[]) => {
+    const doc = blankDocument({ name: 'S', width: 10, height: 10, background: 'transparent' });
+    for (const n of nodes) appendChild(doc, doc.root, n);
+    return doc;
+  };
+
+  it('mirrors code layers to files with unique names, and removes files of deleted layers', async () => {
+    const s = new ProjectStore((root = mkdtempSync(join(tmpdir(), 'psdc-sketch-'))));
+    const { id } = s.create({ name: 'Sk', kind: 'sketch', width: 10, height: 10 });
+    const save = (doc: ReturnType<typeof docWith>) => s.writeDocument(id, JSON.stringify(packDocument(doc, new WeakMap()).file));
+    save(docWith(code('a', 'Waves', 'p5', 'draw a', 'waves.js'), code('b', 'Waves', 'p5', 'draw b', 'waves.js'), code('c', 'Glow', 'glsl', 'void main(){}', 'glow.frag')));
+    const dir = join(root, id, 'sketches');
+    expect(readdirSync(dir).sort()).toEqual(['.psdc-sketches.json', 'glow.frag', 'waves-b.js', 'waves.js']);
+    expect(readFileSync(join(dir, 'waves-b.js'), 'utf8')).toBe('draw b');
+    expect(s.sketches(id).map((x) => [x.file, x.nodeId])).toEqual([['waves.js', 'a'], ['waves-b.js', 'b'], ['glow.frag', 'c']]);
+    save(docWith(code('a', 'Waves', 'p5', 'draw a2', 'waves.js')));
+    expect(readdirSync(dir).sort()).toEqual(['.psdc-sketches.json', 'waves.js']);
+    expect(readFileSync(join(dir, 'waves.js'), 'utf8')).toBe('draw a2');
+  });
+
+  it('reports edits made outside, not its own writes', async () => {
+    const s = new ProjectStore((root = mkdtempSync(join(tmpdir(), 'psdc-sketch-'))));
+    const { id } = s.create({ name: 'W', kind: 'sketch', width: 10, height: 10 });
+    const doc = docWith(code('a', 'Waves', 'p5', 'v1', 'waves.js'));
+    s.writeDocument(id, JSON.stringify(packDocument(doc, new WeakMap()).file));
+    const seen: { nodeId: string; code: string }[] = [];
+    const stop = s.watchSketches(id, (c) => seen.push(c));
+    try {
+      // the store's own save: not a change
+      s.writeDocument(id, JSON.stringify(packDocument(docWith(code('a', 'Waves', 'p5', 'v2', 'waves.js')), new WeakMap()).file));
+      await new Promise((r) => setTimeout(r, 400));
+      expect(seen).toEqual([]);
+      // another editor saves the file
+      writeFileSync(join(root, id, 'sketches', 'waves.js'), 'v3 from vs code');
+      const end = Date.now() + 3000;
+      while (!seen.length && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
+      expect(seen).toEqual([{ nodeId: 'a', file: 'waves.js', code: 'v3 from vs code' }]);
+    } finally {
+      stop();
+    }
   });
 });

@@ -5,11 +5,12 @@
  *   <root>/<id>/document.json         the document (see pack.ts); absent until the first save
  *   <root>/<id>/assets/*.png          image assets, written once, never changed
  *   <root>/<id>/snapshots/<sid>/      snapshot.json (label, date) + document.json
+ *   <root>/<id>/sketches/*.js|.frag   each code layer's source, two-way: edit it in any editor (8.3)
  *
  * Writes are atomic (temp file + rename), so a crash mid-save leaves the previous version intact.
  * Ids and file names are validated, so requests can't reach outside the project folder.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, watch, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { DOCUMENT_FORMAT } from './format.ts';
@@ -72,10 +73,26 @@ export function slugify(name: string): string {
   );
 }
 
+/** A code layer's file in sketches/ (see ProjectStore.writeSketches). */
+export interface SketchFile {
+  file: string;
+  nodeId: string;
+  name: string;
+}
+
+const SKETCH_INDEX = '.psdc-sketches.json';
+
 export class ProjectStore {
   readonly root: string;
+  /** what this process last wrote to (or read from) each sketch file: its own writes aren't changes */
+  private known = new Map<string, string>();
   constructor(root: string = defaultProjectsRoot()) {
     this.root = root;
+  }
+
+  /** The project's folder on disk. */
+  path(id: string): string {
+    return this.dir(id);
   }
 
   private dir(id: string): string {
@@ -151,6 +168,7 @@ export class ProjectStore {
     const missing = [...Object.values(file.assets ?? {}), ...Object.values(file.baselineAssets ?? {}), ...Object.values(file.placedAssets ?? {}).flatMap((m) => Object.values(m))].filter((f) => !this.hasAsset(id, f));
     if (missing.length) throw new ProjectError(`Missing assets: ${missing.slice(0, 5).join(', ')}`, 409);
     writeAtomic(join(d, 'document.json'), json);
+    this.writeSketches(id, file);
     return this.touch(id, { width: file.document.width, height: file.document.height });
   }
 
@@ -215,6 +233,107 @@ export class ProjectStore {
   deleteSnapshot(id: string, snapshotId: string): void {
     if (!ID.test(snapshotId)) throw new ProjectError(`Invalid snapshot id: ${snapshotId}`);
     rmSync(join(this.dir(id), 'snapshots', snapshotId), { recursive: true, force: true });
+  }
+
+  /**
+   * Mirrors every code layer to sketches/<entry> (unique names; a file is only rewritten when its
+   * content changed) and removes files of deleted layers. Returns the files.
+   */
+  writeSketches(id: string, file: DocumentFile): SketchFile[] {
+    const sd = join(this.dir(id), 'sketches');
+    const codes = Object.values(file.document.nodes)
+      .filter((n): n is Extract<typeof n, { type: 'code' }> => n.type === 'code')
+      .sort((a, b) => a.id.localeCompare(b.id));
+    const out: SketchFile[] = [];
+    const taken = new Set<string>();
+    for (const n of codes) {
+      const ext = n.runtime === 'glsl' ? '.frag' : '.js';
+      const stem = (n.entry || slugify(n.name)).replace(/\.[a-z]+$/i, '').replace(/[^\w.-]+/g, '-').slice(0, 80) || 'sketch';
+      let name = stem + ext;
+      if (taken.has(name.toLowerCase())) name = `${stem}-${n.id.replace(/[^\w-]+/g, '-')}${ext}`;
+      taken.add(name.toLowerCase());
+      out.push({ file: name, nodeId: n.id, name: n.name });
+      const p = join(sd, name);
+      if (!existsSync(sd)) mkdirSync(sd, { recursive: true });
+      const onDisk = existsSync(p) ? readFileSync(p, 'utf8') : undefined;
+      if (onDisk !== n.code) writeAtomic(p, n.code);
+      this.known.set(p, n.code);
+    }
+    // files of layers that are gone (only the ones this index wrote)
+    const indexPath = join(sd, SKETCH_INDEX);
+    if (existsSync(indexPath)) {
+      try {
+        const before = JSON.parse(readFileSync(indexPath, 'utf8')) as SketchFile[];
+        for (const old of before) if (!taken.has(old.file.toLowerCase()) && /^[\w.-]+$/.test(old.file)) rmSync(join(sd, old.file), { force: true });
+      } catch {
+        /* a broken index: leave the files */
+      }
+    }
+    if (out.length || existsSync(sd)) {
+      if (!existsSync(sd)) mkdirSync(sd, { recursive: true });
+      writeAtomic(indexPath, JSON.stringify(out, null, 2));
+    }
+    return out;
+  }
+
+  /**
+   * The code layers' files, written from the saved document first if they aren't there yet (a
+   * project saved before sketch files existed, or files deleted by hand).
+   */
+  ensureSketches(id: string): SketchFile[] {
+    const doc = this.readDocument(id);
+    if (!doc) return [];
+    const file = JSON.parse(doc) as DocumentFile;
+    const codes = Object.values(file.document.nodes).filter((n) => n.type === 'code').length;
+    const have = this.sketches(id);
+    const sd = join(this.dir(id), 'sketches');
+    if (have.length === codes && have.every((x) => existsSync(join(sd, x.file)))) return have;
+    return this.writeSketches(id, file);
+  }
+
+  /** The code layers' files, as last written. */
+  sketches(id: string): SketchFile[] {
+    const p = join(this.dir(id), 'sketches', SKETCH_INDEX);
+    try {
+      return existsSync(p) ? (JSON.parse(readFileSync(p, 'utf8')) as SketchFile[]) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * Watches sketches/ for edits made outside (another editor): calls `onChange` with the layer and
+   * its new code. This process's own writes are not reported. Returns a function that stops it.
+   */
+  watchSketches(id: string, onChange: (change: { nodeId: string; file: string; code: string }) => void): () => void {
+    const sd = join(this.dir(id), 'sketches');
+    mkdirSync(sd, { recursive: true });
+    const timers = new Map<string, ReturnType<typeof setTimeout>>();
+    const check = (file: string) => {
+      const entry = this.sketches(id).find((x) => x.file === file);
+      const p = join(sd, file);
+      if (!entry || !existsSync(p)) return;
+      let code: string;
+      try {
+        code = readFileSync(p, 'utf8');
+      } catch {
+        return; // mid-write: the next event reads it
+      }
+      if (this.known.get(p) === code) return;
+      this.known.set(p, code);
+      onChange({ nodeId: entry.nodeId, file, code });
+    };
+    const watcher = watch(sd, (_event, name) => {
+      const file = name ? String(name) : '';
+      if (!file || file === SKETCH_INDEX || file.includes('.tmp-')) return;
+      // editors save in bursts (truncate, write, rename): settle first
+      clearTimeout(timers.get(file));
+      timers.set(file, setTimeout(() => check(file), 80));
+    });
+    return () => {
+      watcher.close();
+      for (const t of timers.values()) clearTimeout(t);
+    };
   }
 
   /** Deletes asset files no saved document (current or snapshot) references. Returns how many. */
