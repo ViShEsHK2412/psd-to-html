@@ -101,6 +101,10 @@ on WebGPU, and on a preview page without `navigator.gpu` it runs in WEBGL mode w
 `three/tsl` and their core are inlined, p5's WebGPU add-on only when the sketch uses WEBGPU, and both starters start
 offline from disk.
 
+Starters (`runtime.browser.test.ts`): every Blank starter and every example runs for 2 s at 64 × 48 and 400 × 300
+without errors, and every Blank starter declares parameters; Shadertoy's default shader runs as pasted, and an error in
+`mainImage` reports its line.
+
 Code-layer export (`packages/code-runtime/test/export.browser.test.ts`): an exported project with a three.js,
 three.js + OrbitControls, p5, q5, GLSL, canvas, PixiJS and Matter.js sketch is written to disk and opened via `file://` in Chrome:
 every sketch starts with no errors, draws, and nothing is requested from the network. Every starter template

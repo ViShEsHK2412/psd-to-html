@@ -131,6 +131,12 @@ Tracks what is implemented against [PLAN.md](../PLAN.md) and the measured fideli
   layout), grid and pixel grid, Snap / Snap To toggles, equal-spacing smart guides, resize snapping, exact
   single-layer snapping and whole-pixel moves; shortcuts Ctrl R, Ctrl ;, Ctrl ', Ctrl ⇧ ;, Ctrl Alt ;.
 
+**Starters and examples** ✅ (see [CREATIVE-CODING.md](CREATIVE-CODING.md#starters-and-examples))
+- A short Blank starter per library (22), modelled on each library's own first program (p5 editor, Shadertoy, three's
+  "Creating a scene", PixiJS and Babylon playgrounds, Hydra, q5): fills the layer, transparent, moves on `psdc.time`,
+  one or two `psdc.params`. The earlier starters are `EXAMPLES` with slider ranges (⋯ → Start over from, one undo
+  step). GLSL runs Shadertoy shaders as pasted; q5's top-level `await Canvas()` style loads as a module.
+
 **Phase 9.3 – WebGPU** ✅ (see [CREATIVE-CODING.md](CREATIVE-CODING.md#webgpu-phase-93))
 - Runtimes `webgpu` (three.js WebGPURenderer + TSL starter; `three/webgpu` and `three/tsl` in the import map and in
   exports) and `p5webgpu` (p5's WebGPU add-on, also loaded for any p5 sketch that uses `WEBGPU`, and inlined in exports;
