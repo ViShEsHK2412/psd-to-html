@@ -4,6 +4,7 @@ export { PreviewHost, observeLongFrames, type PreviewHostOptions, type PreviewSt
 export { TEMPLATES, TEMPLATE_GROUPS, EXAMPLES, type Example, type Template, type TemplateGroup } from './templates.ts';
 export { runtimeBootstrap } from './bootstrap.ts';
 export { guardLoops, NO_PROTECT, type GuardResult } from './loop-guard.ts';
-export { exportSketchPage, resolveSpecifier, type LibraryReader, type SketchExport } from './export.ts';
+export { exportSketchPage, pickAssets, resolveSpecifier, type ExportOptions, type LibraryReader, type SketchExport } from './export.ts';
+export { psdcThreeSource, psdcThreeUrl, gltfExtensions, gltfFiles, loadersFor } from './three-assets.ts';
 export { LIBRARIES, importMapFor, vendorFile, groupFile, type LibraryInfo, type LibraryKind } from './libraries.ts';
 export { compileSketch, compileSource, languageOf, FILE_PREFIX, type CompiledSketch, type SketchLanguage } from './compile.ts';

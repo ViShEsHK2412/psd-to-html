@@ -12,7 +12,8 @@ import type { Browser } from 'playwright-core';
 import { launchBrowser } from '@psdc/fidelity';
 import { exportProject } from '@psdc/emit-web';
 import { appendChild, createDocument, nodeDefaults, type CodeNode, type CodeRuntime } from '@psdc/model';
-import { exportSketchPage, LIBRARIES, resolveSpecifier, TEMPLATES, vendorFile, type LibraryReader } from '../src/index.ts';
+import { exportSketchPage, gltfExtensions, LIBRARIES, pickAssets, psdcThreeSource, resolveSpecifier, TEMPLATES, vendorFile, type LibraryReader } from '../src/index.ts';
+import { glb, gltfWithBin, library as assetLibrary } from './asset-fixtures.ts';
 import { vendorAsset } from '../src/vendor.node.ts';
 
 const require = createRequire(import.meta.url);
@@ -39,6 +40,16 @@ const read: LibraryReader = async (path) => {
         : undefined;
   try {
     return file ? readFileSync(file, 'utf8') : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/** Binary library files (three's decoders), from node_modules. */
+const readBinary = async (path: string) => {
+  if (!path.startsWith('three-addons/')) return undefined;
+  try {
+    return new Uint8Array(readFileSync(join(threeDir, 'examples/jsm', path.slice('three-addons/'.length))));
   } catch {
     return undefined;
   }
@@ -88,6 +99,49 @@ describe('sketch export', () => {
     expect(p5gpu.modules).toEqual(['p5/p5.min.js', 'p5/p5.webgpu.min.js']);
     const p5plain = await exportSketchPage({ name: 'p5', runtime: 'p5', code: 'function setup() { createCanvas(100, 100); }', props: {} }, read);
     expect(p5plain.modules).toEqual(['p5/p5.min.js']);
+  });
+});
+
+describe('asset library in exports (Phase 9.4)', () => {
+  it('picks the files the code names, what a .gltf refers to, and the loaders they need', async () => {
+    const lib = await assetLibrary();
+    expect(pickAssets(`load('TRI.gltf')`, lib)).toEqual({ names: ['tri.bin', 'tri.gltf'], loaders: new Set(['gltf']) });
+    expect(pickAssets(`psdc.asset('red.png'); loadEnvironment('sky.hdr')`, lib).names).toEqual(['red.png', 'sky.hdr']);
+    expect(pickAssets('nothing here', lib).names).toEqual([]);
+    // compression is read from the file: only the decoders it needs
+    const draco = { 'd.glb': glb(['KHR_draco_mesh_compression']), 'm.glb': glb(['EXT_meshopt_compression', 'KHR_texture_basisu']) };
+    expect([...pickAssets("load('d.glb')", draco).loaders].sort()).toEqual(['draco', 'gltf']);
+    expect([...pickAssets("load('m.glb')", draco).loaders].sort()).toEqual(['gltf', 'ktx2', 'meshopt']);
+    expect(gltfExtensions(glb(['KHR_draco_mesh_compression']))).toEqual(['KHR_draco_mesh_compression']);
+    expect(gltfExtensions(gltfWithBin().gltf)).toEqual([]);
+    expect(gltfExtensions(new Uint8Array([1, 2, 3]))).toBeUndefined();
+  });
+
+  it('psdc/three keeps only the loaders an export needs', () => {
+    const all = psdcThreeSource();
+    expect(all).toContain("import('three/addons/loaders/DRACOLoader.js')");
+    expect(all).toContain("import('three/addons/loaders/FBXLoader.js')");
+    const some = psdcThreeSource(['gltf', 'hdr']);
+    expect(some).toContain("import('three/addons/loaders/GLTFLoader.js')");
+    expect(some).toContain("import('three/addons/loaders/HDRLoader.js')");
+    expect(some).not.toMatch(/DRACOLoader\.js|KTX2Loader\.js|FBXLoader\.js|EXRLoader\.js/);
+    expect(/[^\x00-\x7f]/.test(all)).toBe(false); // travels as a data: URL
+  });
+
+  it('inlines the files and the decoders they need, not the rest of the library', async () => {
+    const lib = await assetLibrary();
+    const code = `import { load } from 'psdc/three';
+const gltf = await load('tri.glb');
+`;
+    const out = await exportSketchPage({ name: 'Model', runtime: 'three', code, props: {} }, read, { assets: lib, readBinary });
+    expect(out.modules).toContain('psdc/three.js');
+    expect(out.modules).toContain('three-addons/loaders/GLTFLoader.js');
+    expect(out.modules).not.toContain('three-addons/loaders/DRACOLoader.js'); // tri.glb isn't Draco-compressed
+    expect(out.html).toContain('"tri.glb":"data:model/gltf-binary;base64,');
+    expect(out.html).not.toContain('data.json');
+    const dracoOut = await exportSketchPage({ name: 'Draco', runtime: 'three', code: code.replace('tri.glb', 'd.glb'), props: {} }, read, { assets: { 'd.glb': glb(['KHR_draco_mesh_compression']) }, readBinary });
+    expect(dracoOut.modules).toEqual(expect.arrayContaining(['three-addons/loaders/DRACOLoader.js', 'three-addons/libs/draco/gltf/draco_decoder.wasm', 'three-addons/libs/draco/gltf/draco_wasm_wrapper.js']));
+    expect(dracoOut.html).toContain('"libFiles":{"three-addons/libs/draco/gltf/draco_wasm_wrapper.js":"data:text/javascript;base64,');
   });
 });
 
@@ -172,6 +226,63 @@ describe('exported sketches in Chrome (file://)', () => {
     }
     // Offline: nothing but the exported files was requested.
     expect(requests.filter((u) => !u.startsWith('file:') && !u.startsWith('data:') && !u.startsWith('blob:') && !u.includes('fonts.googleapis'))).toEqual([]);
+    await page.close();
+  }, 60_000);
+
+  it('loads the asset library offline: models, HDR, textures, decoders, a GLSL texture (Phase 9.4)', async () => {
+    if (!browser) return;
+    const lib = await assetLibrary();
+    const MODELS = `import * as THREE from 'three';
+import { load, loadEnvironment } from 'psdc/three';
+const renderer = new THREE.WebGLRenderer({ alpha: true });
+renderer.setSize(innerWidth, innerHeight);
+document.body.append(renderer.domElement);
+const a = await load('tri.glb', renderer);
+const b = await load('tri.gltf', renderer);
+const env = await loadEnvironment('sky.hdr');
+const tex = await load('red.png', renderer);
+console.log(['models', a.scene.children[0].geometry.attributes.position.count, b.scene.children[0].geometry.attributes.position.count, 'hdr', env.image.width, 'png', tex.image.width].join(' '));
+const { DRACOLoader } = await import('three/addons/loaders/DRACOLoader.js');
+const draco = new DRACOLoader().preload();
+await draco.decoderPending;
+const { KTX2Loader } = await import('three/addons/loaders/KTX2Loader.js');
+await new KTX2Loader().detectSupport(renderer).init();
+console.log('decoders ready');
+renderer.setAnimationLoop(() => renderer.render(new THREE.Scene(), new THREE.PerspectiveCamera()));
+`;
+    const sketches: CodeNode[] = [
+      codeNode('models', 'three', MODELS, {}, 0),
+      { ...codeNode('modelsw', 'three', MODELS, {}, 170), quality: { worker: true } },
+      codeNode('tex', 'glsl', 'uniform sampler2D iChannel0; // asset=red.png\nvoid mainImage(out vec4 c, in vec2 p) { c = texture(iChannel0, p / iResolution.xy); }\n', {}, 340),
+    ];
+    const doc = createDocument({ name: 'Assets', width: 520, height: 140 });
+    for (const n of sketches) appendChild(doc, doc.root, n);
+    const codePages: Record<string, string> = {};
+    for (const n of sketches) codePages[n.id] = (await exportSketchPage(n, read, { assets: lib, readBinary })).html;
+    expect(codePages.tex).toContain('"red.png":"data:image/png;base64,');
+    expect(codePages.tex).not.toContain('tri.glb');
+    const out = join(dir, 'assets-export');
+    for (const [path, data] of exportProject(doc, { codePages, reference: false }).files) {
+      mkdirSync(dirname(join(out, path)), { recursive: true });
+      writeFileSync(join(out, path), data);
+    }
+    const page = await browser.newPage();
+    const requests: string[] = [];
+    page.on('request', (r) => requests.push(r.url()));
+    await page.addInitScript(() => {
+      const w = window as unknown as { __msgs: unknown[] };
+      w.__msgs = [];
+      addEventListener('message', (e) => e.data && e.data.__psdc && w.__msgs.push(e.data));
+    });
+    await page.goto(pathToFileURL(join(out, 'index.html')).href);
+    type Msg = { type: string; error?: { message: string }; entries?: { text: string }[] };
+    const msgs = () => page.evaluate(() => (window as unknown as { __msgs: Msg[] }).__msgs);
+    const texts = async () => (await msgs()).flatMap((m) => (m.type === 'console' ? (m.entries ?? []).map((e) => e.text) : []));
+    const end = Date.now() + 15_000;
+    while (Date.now() < end && (await texts()).filter((t) => t === 'decoders ready').length < 2) await page.waitForTimeout(200);
+    expect((await msgs()).filter((m) => m.type === 'error').map((m) => m.error?.message)).toEqual([]);
+    expect((await texts()).filter((t) => t.startsWith('models ') || t === 'decoders ready').sort()).toEqual(['decoders ready', 'decoders ready', 'models 3 3 hdr 2 png 4', 'models 3 3 hdr 2 png 4']);
+    expect(requests.filter((u) => !u.startsWith('file:') && !u.startsWith('data:') && !u.startsWith('blob:'))).toEqual([]);
     await page.close();
   }, 60_000);
 });

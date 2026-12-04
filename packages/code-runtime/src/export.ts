@@ -18,6 +18,7 @@ import { runtimeBootstrap } from './bootstrap.ts';
 import { compileSketch, FILE_PREFIX } from './compile.ts';
 import { isClassicRuntime, usesP5WebGPU, type RunMessage, type SketchRuntime } from './protocol.ts';
 import { LIBRARIES, vendorFile } from './libraries.ts';
+import { gltfExtensions, gltfFiles, loadersFor, psdcThreeSource, THREE_LOADER_KEYS } from './three-assets.ts';
 
 /**
  * Reads a library file: `three/three.module.js`, `three-addons/controls/OrbitControls.js`, `p5/p5.min.js`,
@@ -34,6 +35,8 @@ export interface SketchExport {
 }
 
 const KEY = '@psdc-lib/';
+/** `psdc/three` (asset loaders) as a library path; its source comes from three-assets.ts. */
+const PSDC_THREE = 'psdc/three.js';
 // static `import … from '…'`, `import '…'`, `export … from '…'`, dynamic `import('…')`
 const IMPORT_RE = /(\bimport\s*(?:[\w*{}\s,$]+?\s*from\s*)?|\bexport\s*(?:\*|\{[^}]*\})\s*(?:as\s+\w+\s*)?from\s*|\bimport\s*\(\s*)(['"])([^'"\n]+)\2/g;
 
@@ -42,6 +45,7 @@ export function resolveSpecifier(spec: string, from?: string): string | undefine
   if (spec === 'three') return 'three/three.module.js';
   if (spec === 'three/webgpu') return 'three/three.webgpu.js';
   if (spec === 'three/tsl') return 'three/three.tsl.js';
+  if (spec === 'psdc/three') return PSDC_THREE;
   if (spec.startsWith('three/addons/')) return `three-addons/${spec.slice('three/addons/'.length)}`;
   if (spec.startsWith('three/examples/jsm/')) return `three-addons/${spec.slice('three/examples/jsm/'.length)}`;
   if (LIBRARIES.some((l) => l.specifier === spec)) return `vendor/${vendorFile(spec)}`;
@@ -80,10 +84,15 @@ async function inlineModules(code: string, read: LibraryReader): Promise<{ code:
     scan(src, path);
   }
   const rewrite = (src: string, from?: string) =>
-    src.replace(IMPORT_RE, (all, head: string, q: string, spec: string) => {
-      const path = resolveSpecifier(spec, from);
-      return path && sources.has(path) ? `${head}${q}${KEY}${path}${q}` : all;
-    });
+    src
+      .replace(IMPORT_RE, (all, head: string, q: string, spec: string) => {
+        const path = resolveSpecifier(spec, from);
+        return path && sources.has(path) ? `${head}${q}${KEY}${path}${q}` : all;
+      })
+      // a data: module resolves nothing against its URL: files a library finds next to itself (three's
+      // Draco and Basis decoders) are asked for as psdc-lib:/<path>, which the runtime answers from
+      // the files the export carries (RunMessage.libFiles)
+      .replace(/\bimport\.meta\.url\b/g, () => (from ? JSON.stringify(`psdc-lib:/${from}`) : 'import.meta.url'));
   const importMap: Record<string, string> = {};
   for (const [path, src] of sources) importMap[`${KEY}${path}`] = `data:text/javascript;base64,${base64(rewrite(src, path))}`;
   return { code: rewrite(code), importMap, modules: [...sources.keys()], external: [...external] };
@@ -97,7 +106,7 @@ async function inlineModules(code: string, read: LibraryReader): Promise<{ code:
 export async function exportSketchPage(
   node: Pick<CodeNode, 'name' | 'runtime' | 'code' | 'props' | 'pixelRatio' | 'clock' | 'language' | 'files' | 'quality'>,
   read: LibraryReader,
-  opts: { poster?: string } = {},
+  opts: ExportOptions = {},
 ): Promise<SketchExport> {
   const runtime = (node.runtime === 'r3f' ? 'three' : node.runtime) as SketchRuntime;
   const msg: RunMessage = {
@@ -117,6 +126,12 @@ export async function exportSketchPage(
   msg.code = compiled.code;
   let modules: string[] = [];
   let external: string[] = [];
+  // the asset library: the files the code names (and what they refer to), inlined
+  const sketchText = [node.code, ...Object.values(node.files ?? {})].join('\n');
+  const assets = opts.assets ? pickAssets(sketchText, opts.assets) : { names: [], loaders: new Set<string>() };
+  if (assets.names.length) msg.assets = Object.fromEntries(assets.names.map((n) => [n, dataUrl(opts.assets![n]!, n)]));
+  const keys = THREE_LOADER_KEYS.filter((k) => assets.loaders.has(k));
+  const readLib: LibraryReader = async (path) => (path === PSDC_THREE ? psdcThreeSource(keys) : read(path));
   if (classic) {
     const lib = async (path: string) => {
       const src = await read(path);
@@ -129,14 +144,14 @@ export async function exportSketchPage(
     // p5 in WEBGPU mode also needs its WebGPU add-on (Phase 9.3)
     if (usesP5WebGPU(runtime, node.code)) msg.libs.p5webgpu = await lib('p5/p5.webgpu.min.js');
   } else if (runtime !== 'glsl') {
-    const inlined = await inlineModules(compiled.code, read);
+    const inlined = await inlineModules(compiled.code, readLib);
     msg.code = inlined.code;
     msg.importMap = inlined.importMap;
     modules = inlined.modules;
     external = inlined.external;
     const files: Record<string, string> = {};
     for (const [spec, src] of Object.entries(compiled.files)) {
-      const one = await inlineModules(src, read);
+      const one = await inlineModules(src, readLib);
       Object.assign(msg.importMap, one.importMap);
       modules.push(...one.modules.filter((m) => !modules.includes(m)));
       external.push(...one.external);
@@ -144,6 +159,23 @@ export async function exportSketchPage(
     }
     if (Object.keys(files).length) msg.files = files;
     external = [...new Set(external.filter((e) => !e.startsWith(FILE_PREFIX)))];
+    // decoders the loaders fetch at run time (only when their loader is in the page)
+    const want: string[] = [];
+    if (modules.includes('three-addons/loaders/DRACOLoader.js')) {
+      if (keys.includes('draco')) want.push(...DRACO_GLTF);
+      if (/\bDRACOLoader\b/.test(compiled.code + Object.values(compiled.files).join('\n'))) want.push(...DRACO_FULL);
+    }
+    if (modules.includes('three-addons/loaders/KTX2Loader.js')) want.push(...BASIS);
+    if (want.length) {
+      if (!opts.readBinary) throw new Error('Exporting this sketch needs a binary reader for its decoders (readBinary)');
+      msg.libFiles = {};
+      for (const path of want) {
+        const bytes = await opts.readBinary(path);
+        if (!bytes) throw new Error(`Library file not found for export: ${path}`);
+        msg.libFiles[path] = dataUrl(bytes, path);
+        modules.push(path);
+      }
+    }
   }
   // JSON inside <script>: "<" escaped so the code can never close the element.
   const json = JSON.stringify(msg).replace(/</g, '\\u003c');
@@ -173,14 +205,80 @@ export async function exportSketchPage(
   return { html, modules, external };
 }
 
+export interface ExportOptions {
+  /** an image URL (e.g. the layer's still frame as a data URL) shown until the first frame */
+  poster?: string;
+  /**
+   * The project's asset library (name → bytes). The page carries the files the sketch's code names
+   * (any letter case; a .gltf's buffers and textures and an .obj's .mtl come along).
+   */
+  assets?: Record<string, Uint8Array>;
+  /** reads a binary library file (three's Draco / Basis decoders), path as for LibraryReader */
+  readBinary?: (path: string) => Promise<Uint8Array | undefined>;
+}
+
+const DRACO_GLTF = ['three-addons/libs/draco/gltf/draco_wasm_wrapper.js', 'three-addons/libs/draco/gltf/draco_decoder.wasm'];
+const DRACO_FULL = ['three-addons/libs/draco/draco_wasm_wrapper.js', 'three-addons/libs/draco/draco_decoder.wasm'];
+const BASIS = ['three-addons/libs/basis/basis_transcoder.js', 'three-addons/libs/basis/basis_transcoder.wasm'];
+
+/**
+ * The library files a sketch uses: every file whose name its code mentions (any letter case), plus
+ * the files those refer to. Also which `psdc/three` loaders they need (a glTF's compression read
+ * from the file itself).
+ */
+export function pickAssets(text: string, library: Record<string, Uint8Array>): { names: string[]; loaders: Set<string> } {
+  const lower = text.toLowerCase();
+  const byLower = new Map(Object.keys(library).map((n) => [n.toLowerCase(), n]));
+  const names = new Set(Object.keys(library).filter((n) => lower.includes(n.toLowerCase())));
+  const loaders = new Set<string>();
+  const queue = [...names];
+  const add = (n: string | undefined) => {
+    if (n && !names.has(n)) {
+      names.add(n);
+      queue.push(n);
+    }
+  };
+  while (queue.length) {
+    const name = queue.shift()!;
+    for (const k of loadersFor(name)) loaders.add(k);
+    const bytes = library[name]!;
+    if (/\.(glb|gltf)$/i.test(name)) {
+      const ext = gltfExtensions(bytes);
+      // unreadable: keep every decoder rather than break the export
+      if (!ext || ext.includes('KHR_draco_mesh_compression')) loaders.add('draco');
+      if (!ext || ext.includes('EXT_meshopt_compression') || ext.includes('KHR_meshopt_compression')) loaders.add('meshopt');
+      if (!ext || ext.includes('KHR_texture_basisu')) loaders.add('ktx2');
+      if (/\.gltf$/i.test(name)) for (const f of gltfFiles(bytes)) add(byLower.get(f.toLowerCase()));
+    }
+    if (/\.obj$/i.test(name)) add(byLower.get(name.toLowerCase().replace(/\.obj$/, '.mtl')));
+  }
+  return { names: [...names].sort(), loaders };
+}
+
+const MIME: Record<string, string> = {
+  '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.avif': 'image/avif',
+  '.gif': 'image/gif', '.svg': 'image/svg+xml', '.ktx2': 'image/ktx2', '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime', '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4', '.flac': 'audio/flac', '.json': 'application/json', '.csv': 'text/csv', '.txt': 'text/plain',
+  '.js': 'text/javascript', '.wasm': 'application/wasm', '.ttf': 'font/ttf', '.otf': 'font/otf', '.woff': 'font/woff', '.woff2': 'font/woff2',
+};
+
+/** Bytes → a base64 data: URL (type from the file name). */
+function dataUrl(bytes: Uint8Array, name: string): string {
+  const type = MIME[/\.[a-z0-9]+$/i.exec(name)?.[0].toLowerCase() ?? ''] ?? 'application/octet-stream';
+  return `data:${type};base64,${bytesToBase64(bytes)}`;
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
 function escapeText(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
 /** UTF-8 → base64 in browsers and Node. */
 function base64(text: string): string {
-  const bytes = new TextEncoder().encode(text);
-  let bin = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(bin);
+  return bytesToBase64(new TextEncoder().encode(text));
 }
