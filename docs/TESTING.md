@@ -94,6 +94,13 @@ runtime error reports its line and an `<img>` request explains itself; a fixed c
 worker sketch is stopped by the watchdog while the host keeps rendering. Export: a three.js + OrbitControls layer and
 the GLSL layer run in workers opened from disk.
 
+WebGPU (`runtime.browser.test.ts`, Phase 9.3; the test Chrome has a real WebGPU adapter): the three.js WebGPU starter
+renders the knot on WebGPU (API, draw calls, triangles, pipelines, buffers, a GPU time, no WebGL contexts, a still frame);
+with `forceWebGL` three falls back to WebGL 2; it also runs on WebGPU in the background thread; the p5 WebGPU starter draws
+on WebGPU, and on a preview page without `navigator.gpu` it runs in WEBGL mode with a note. Export: `three/webgpu`,
+`three/tsl` and their core are inlined, p5's WebGPU add-on only when the sketch uses WEBGPU, and both starters start
+offline from disk.
+
 Code-layer export (`packages/code-runtime/test/export.browser.test.ts`): an exported project with a three.js,
 three.js + OrbitControls, p5, q5, GLSL, canvas, PixiJS and Matter.js sketch is written to disk and opened via `file://` in Chrome:
 every sketch starts with no errors, draws, and nothing is requested from the network. Every starter template

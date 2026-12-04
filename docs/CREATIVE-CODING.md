@@ -175,6 +175,25 @@ the sketch). Other runtimes need the page (p5 and q5 load classic scripts, React
 - Workers have no import maps, so the runtime fetches the sketch's modules and rewrites their imports to
   blob URLs (three's addons still share the sketch's three).
 
+## WebGPU (Phase 9.3)
+
+Two starters (Add code layer):
+
+- **Three.js WebGPU (TSL)**: `import * as THREE from 'three/webgpu'` and `import { … } from 'three/tsl'`.
+  Materials are node materials written in TSL, which compiles to WGSL on WebGPU and to GLSL when three
+  falls back to WebGL 2 (it does that by itself where WebGPU is missing; `forceWebGL: true` forces it).
+  `three`, `three/webgpu` and `three/tsl` share one core, so addons work with either. Await
+  `renderer.init()` before the first frame. TSL's `time` follows the sketch clock.
+- **p5.js WebGPU**: `async function setup() { await createCanvas(w, h, WEBGPU); }`. p5's WebGPU mode is
+  experimental in p5 2.x. The editor loads p5's WebGPU add-on for any p5 sketch that uses `WEBGPU`;
+  where WebGPU isn't available the canvas is created in WEBGL mode instead (with a console note).
+
+The HUD reads WebGPU like WebGL: **API** (WebGPU, WebGL 2, WebGL 1, Canvas 2D), draw calls and triangles
+(counted from `draw` / `drawIndexed` with each pipeline's topology; indirect draws count as calls),
+textures, buffers and pipelines, and **GPU** time measured from the end of the frame's JavaScript until the
+queue reports the work done (`onSubmittedWorkDone`). WebGPU doesn't use the WebGL context budget.
+WebGPU sketches can also render in the background thread.
+
 ## Runtimes
 
 | Runtime | Code | Notes |
@@ -254,5 +273,5 @@ Sources:
   (`file://`). p5's friendly-error system is off in exports (production; it also fetches translations).
   Imports of full URLs are kept and need the network. Still to come: a fallback still frame per sketch.
 - **A frozen process lives until the tab closes.** The page can't kill it; the loop guard prevents almost all such cases.
-- **Planned (Phase 9.3–9.5):** WebGPU, an asset library, npm imports and TypeScript IntelliSense
-  (`@types/three`, p5's types).
+- **Planned (Phase 9.4–9.5):** an asset library, npm imports and TypeScript IntelliSense (`@types/three`,
+  p5's types).

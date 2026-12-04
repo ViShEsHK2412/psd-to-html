@@ -16,7 +16,7 @@
 import type { CodeNode } from '@psdc/model';
 import { runtimeBootstrap } from './bootstrap.ts';
 import { compileSketch, FILE_PREFIX } from './compile.ts';
-import type { RunMessage, SketchRuntime } from './protocol.ts';
+import { isClassicRuntime, usesP5WebGPU, type RunMessage, type SketchRuntime } from './protocol.ts';
 import { LIBRARIES, vendorFile } from './libraries.ts';
 
 /**
@@ -112,17 +112,22 @@ export async function exportSketchPage(
     render: node.quality,
   };
   // TS / JSX → JavaScript; extra files only for module sketches (p5 and q5 load one classic script)
-  const classic = runtime === 'p5' || runtime === 'q5';
+  const classic = isClassicRuntime(runtime);
   const compiled = runtime === 'glsl' ? { code: node.code, files: {} } : compileSketch({ code: node.code, language: node.language, files: classic ? undefined : node.files });
   msg.code = compiled.code;
   let modules: string[] = [];
   let external: string[] = [];
-  if (runtime === 'p5' || runtime === 'q5') {
-    const path = runtime === 'p5' ? 'p5/p5.min.js' : 'q5/q5.js';
-    const src = await read(path);
-    if (src === undefined) throw new Error(`Library file not found for export: ${path}`);
-    msg.libs[runtime] = `data:text/javascript;base64,${base64(src)}`;
-    modules = [path];
+  if (classic) {
+    const lib = async (path: string) => {
+      const src = await read(path);
+      if (src === undefined) throw new Error(`Library file not found for export: ${path}`);
+      modules.push(path);
+      return `data:text/javascript;base64,${base64(src)}`;
+    };
+    if (runtime === 'q5') msg.libs.q5 = await lib('q5/q5.js');
+    else msg.libs.p5 = await lib('p5/p5.min.js');
+    // p5 in WEBGPU mode also needs its WebGPU add-on (Phase 9.3)
+    if (usesP5WebGPU(runtime, node.code)) msg.libs.p5webgpu = await lib('p5/p5.webgpu.min.js');
   } else if (runtime !== 'glsl') {
     const inlined = await inlineModules(compiled.code, read);
     msg.code = inlined.code;

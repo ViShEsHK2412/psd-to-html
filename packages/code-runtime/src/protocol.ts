@@ -11,6 +11,12 @@ export type { ClockSettings, ParamSchema, RenderSettings };
 /** Every code layer runtime (React Three Fiber runs as a module sketch). */
 export type SketchRuntime = CodeRuntime;
 
+/** Runtimes that load one classic script (no modules, no extra files): p5, q5 and p5 in WebGPU mode. */
+export const isClassicRuntime = (rt: string): boolean => rt === 'p5' || rt === 'q5' || rt === 'p5webgpu';
+
+/** A p5 sketch that needs the WebGPU add-on: the WebGPU starter, or any p5 sketch using WEBGPU. */
+export const usesP5WebGPU = (rt: string, code: string): boolean => rt === 'p5webgpu' || (rt === 'p5' && /\bWEBGPU\b/.test(code));
+
 export interface RunMessage {
   type: 'run';
   runtime: SketchRuntime;
@@ -48,6 +54,8 @@ export interface LibraryUrls {
   p5: string;
   /** classic-script build of q5 (p5-compatible, faster) */
   q5?: string;
+  /** p5's WebGPU add-on (classic script, loaded after p5 when a sketch uses WEBGPU) */
+  p5webgpu?: string;
   /** base URL of the vendored library bundles (see libraries.ts), ending with "/" */
   vendor?: string;
 }
@@ -118,6 +126,8 @@ export interface PerfStats {
   samples: number[];
   /** the sketch renders in a background thread (Phase 9.2) */
   worker?: boolean;
+  /** the graphics API the sketch draws with (Phase 9.3) */
+  api?: 'webgpu' | 'webgl2' | 'webgl' | '2d';
 }
 
 export interface SketchError {

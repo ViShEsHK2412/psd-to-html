@@ -63,7 +63,13 @@ export const vendorFile = (specifier: string) => `${specifier.replace(/^@/, '').
 
 /** Import map for module sketches: three.js files plus every vendored library. */
 export function importMapFor(libs: { three: string; threeAddons: string; vendor?: string }): Record<string, string> {
-  const map: Record<string, string> = { three: libs.three, 'three/addons/': libs.threeAddons };
+  // three's WebGPU build and TSL sit next to three.module.js and share its core (one three)
+  const map: Record<string, string> = {
+    three: libs.three,
+    'three/webgpu': libs.three.replace(/three\.module\.js$/, 'three.webgpu.js'),
+    'three/tsl': libs.three.replace(/three\.module\.js$/, 'three.tsl.js'),
+    'three/addons/': libs.threeAddons,
+  };
   if (libs.vendor) for (const l of LIBRARIES) map[l.specifier] = `${libs.vendor}${vendorFile(l.specifier)}`;
   return map;
 }

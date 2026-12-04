@@ -247,7 +247,7 @@ The packages are TypeScript source consumed directly (no build step); Node runs 
 ## Testing
 
 ```sh
-npm test                    # 280 unit, complexity, fuzz and real-browser tests
+npm test                    # 286 unit, complexity, fuzz and real-browser tests
 npm run photocraft:install  # optional: PhotoCraft as the raster backend (WSL on Windows)
 npm run libs:update         # update the sketch libraries now (also runs daily on npm run lab)
 npm run stress              # full-size stress scenarios
@@ -285,9 +285,9 @@ architecture — is in [PLAN.md](PLAN.md).
 | 3 | Visual fidelity: adjustment layers, effect calibration, PhotoCraft raster tier, Lab PSDs | ✅ |
 | 4 | Visual editor: canvas, layer panel, inspector, CSS and HTML editors in sync, adjustment properties, inline text, measurement, gradient handles, multiple fills | ✅ |
 | 5 | Photoshop synchronization: re-import with three-way merge, conflict review, incremental assets ([details](docs/PHOTOSHOP-SYNC.md)) | ✅ |
-| 6 | Creative coding: 20 starters (three.js, React Three Fiber, p5, GLSL, PixiJS…), TS/JSX, several files ([details](docs/CREATIVE-CODING.md)) | ✅ |
+| 6 | Creative coding: 22 starters (three.js, three.js WebGPU, React Three Fiber, p5, GLSL, PixiJS…), TS/JSX, several files ([details](docs/CREATIVE-CODING.md)) | ✅ |
 | 7 | Export: folder or one HTML file, WebP images, embedded fonts, sketch still frames, offline from disk | ✅ |
-| 9 | Heavy 3D, in parts: 9.1 performance HUD and adaptive resolution ✅ · 9.2 background-thread rendering ✅ · 9.3 WebGPU · 9.4 3D assets · 9.5 npm imports and autocomplete ([plan](docs/STUDIO-PLAN.md)) | ⏳ |
+| 9 | Heavy 3D, in parts: 9.1 performance HUD and adaptive resolution ✅ · 9.2 background-thread rendering ✅ · 9.3 WebGPU ✅ · 9.4 3D assets · 9.5 npm imports and autocomplete ([plan](docs/STUDIO-PLAN.md)) | ⏳ |
 | 8 | Studio: projects ([details](docs/PROJECTS.md)), placing PSDs, images and projects, sketch workspace with files, parameters and transport, file bar, rulers, guides, grid and snapping ([plan](docs/STUDIO-PLAN.md)) | ✅ |
 
 ## Acknowledgements

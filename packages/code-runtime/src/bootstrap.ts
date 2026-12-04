@@ -286,8 +286,6 @@ export function runtimeBootstrap() {
     callbacks = new Map();
     var began = gpuBegin();
     var t0 = realNow();
-    frameDraws = 0;
-    frameTris = 0;
     list.forEach(function (cb) {
       try {
         cb(vnow);
@@ -302,9 +300,8 @@ export function runtimeBootstrap() {
     });
     cpuSum += realNow() - t0;
     cpuFrames++;
-    drawSum += frameDraws;
-    triSum += frameTris;
     gpuEnd(began);
+    if (gpuWanted) webgpuTime();
     if (!firstFrameDone) {
       // exported pages show a still until the sketch has drawn
       firstFrameDone = true;
@@ -419,6 +416,8 @@ export function runtimeBootstrap() {
     proto.getContext = function (kind) {
       var ctx = original.apply(this, arguments);
       if (ctx && inWorker && seenCanvases.indexOf(this) < 0) seenCanvases.push(this);
+      if (ctx && String(kind) === 'webgpu') sawWebGPU = true;
+      else if (ctx && String(kind) === '2d') saw2d = true;
       if (ctx && /webgl|experimental-webgl/.test(String(kind)) && contexts.indexOf(ctx) < 0) {
         contexts.push(ctx);
         if (this.addEventListener && !this.__psdcLost) {
@@ -442,8 +441,6 @@ export function runtimeBootstrap() {
   // asks for it.
   var cpuSum = 0;
   var cpuFrames = 0;
-  var frameDraws = 0;
-  var frameTris = 0;
   var drawSum = 0;
   var triSum = 0;
   var lost = 0;
@@ -488,8 +485,8 @@ export function runtimeBootstrap() {
       var original = proto[name];
       if (!original) return;
       proto[name] = function (mode) {
-        frameDraws++;
-        frameTris += tris(mode, arguments[countArg], instArg >= 0 ? arguments[instArg] : 1);
+        drawSum++;
+        triSum += tris(mode, arguments[countArg], instArg >= 0 ? arguments[instArg] : 1);
         return original.apply(this, arguments);
       };
     };
@@ -501,6 +498,143 @@ export function runtimeBootstrap() {
   };
   instrument(window.WebGLRenderingContext && WebGLRenderingContext.prototype);
   instrument(window.WebGL2RenderingContext && WebGL2RenderingContext.prototype);
+
+  // WebGPU (Phase 9.3): devices, draw calls (triangles from each pipeline's topology), live textures,
+  // buffers and pipelines, and the queues submitted to (for the GPU time, see runFrame).
+  var gpuDevices = [];
+  var gpuQueues = [];
+  var sawWebGPU = false;
+  var saw2d = false;
+  var topologies = typeof WeakMap === 'function' ? new WeakMap() : null;
+  var passTopology = typeof WeakMap === 'function' ? new WeakMap() : null;
+  var gpuTris = function (topology, count, instances) {
+    var n = !topology || topology === 'triangle-list' ? Math.floor(count / 3) : topology === 'triangle-strip' ? Math.max(0, count - 2) : 0;
+    return n * (instances || 1);
+  };
+  var wrapMethod = function (proto, name, make) {
+    if (proto && typeof proto[name] === 'function') proto[name] = make(proto[name]);
+  };
+  var countLive = function (key) {
+    return function (original) {
+      return function () {
+        var o = original.apply(this, arguments);
+        if (o && liveSet && !liveSet.has(o)) {
+          liveSet.add(o);
+          live[key]++;
+        }
+        return o;
+      };
+    };
+  };
+  var countDestroy = function (key) {
+    return function (original) {
+      return function () {
+        if (liveSet && liveSet.has(this)) {
+          liveSet.delete(this);
+          live[key]--;
+        }
+        return original.apply(this, arguments);
+      };
+    };
+  };
+  if (typeof GPUAdapter !== 'undefined') {
+    wrapMethod(GPUAdapter.prototype, 'requestDevice', function (original) {
+      return function () {
+        return original.apply(this, arguments).then(function (d) {
+          if (d && gpuDevices.indexOf(d) < 0) gpuDevices.push(d);
+          return d;
+        });
+      };
+    });
+  }
+  if (typeof GPUDevice !== 'undefined') {
+    var notePipeline = function (p, desc) {
+      if (p && topologies) topologies.set(p, (desc && desc.primitive && desc.primitive.topology) || 'triangle-list');
+      if (p && liveSet && !liveSet.has(p)) {
+        liveSet.add(p);
+        live.programs++;
+      }
+      return p;
+    };
+    wrapMethod(GPUDevice.prototype, 'createTexture', countLive('textures'));
+    wrapMethod(GPUDevice.prototype, 'createBuffer', countLive('buffers'));
+    wrapMethod(GPUDevice.prototype, 'createComputePipeline', countLive('programs'));
+    wrapMethod(GPUDevice.prototype, 'createRenderPipeline', function (original) {
+      return function (desc) {
+        return notePipeline(original.apply(this, arguments), desc);
+      };
+    });
+    wrapMethod(GPUDevice.prototype, 'createRenderPipelineAsync', function (original) {
+      return function (desc) {
+        return original.apply(this, arguments).then(function (p) {
+          return notePipeline(p, desc);
+        });
+      };
+    });
+  }
+  if (typeof GPUTexture !== 'undefined') wrapMethod(GPUTexture.prototype, 'destroy', countDestroy('textures'));
+  if (typeof GPUBuffer !== 'undefined') wrapMethod(GPUBuffer.prototype, 'destroy', countDestroy('buffers'));
+  [typeof GPURenderPassEncoder !== 'undefined' && GPURenderPassEncoder.prototype, typeof GPURenderBundleEncoder !== 'undefined' && GPURenderBundleEncoder.prototype].forEach(function (proto) {
+    if (!proto) return;
+    wrapMethod(proto, 'setPipeline', function (original) {
+      return function (p) {
+        if (passTopology && topologies) passTopology.set(this, topologies.get(p));
+        return original.apply(this, arguments);
+      };
+    });
+    ['draw', 'drawIndexed'].forEach(function (name) {
+      wrapMethod(proto, name, function (original) {
+        return function (count, instances) {
+          drawSum++;
+          triSum += gpuTris(passTopology && passTopology.get(this), count, instances === undefined ? 1 : instances);
+          return original.apply(this, arguments);
+        };
+      });
+    });
+    ['drawIndirect', 'drawIndexedIndirect'].forEach(function (name) {
+      wrapMethod(proto, name, function (original) {
+        return function () {
+          drawSum++; // the counts live in a GPU buffer
+          return original.apply(this, arguments);
+        };
+      });
+    });
+  });
+  if (typeof GPUQueue !== 'undefined') {
+    wrapMethod(GPUQueue.prototype, 'submit', function (original) {
+      return function () {
+        if (gpuWanted && gpuQueues.indexOf(this) < 0) gpuQueues.push(this);
+        return original.apply(this, arguments);
+      };
+    });
+  }
+  /** WebGPU GPU time: from the end of the frame's JavaScript until the queues report the work done. */
+  var webgpuTime = function () {
+    if (!gpuQueues.length) return;
+    var queues = gpuQueues;
+    gpuQueues = [];
+    var t0 = realNow();
+    var left = queues.length;
+    queues.forEach(function (q) {
+      q.onSubmittedWorkDone().then(function () {
+        if (--left) return;
+        gpuSum += realNow() - t0;
+        gpuFrames++;
+        gpuSupported = true;
+      }, noop);
+    });
+  };
+  var hasWebGPU = function () {
+    if (typeof navigator === 'undefined' || !navigator.gpu) return Promise.resolve(false);
+    return navigator.gpu.requestAdapter().then(
+      function (a) {
+        return !!a;
+      },
+      function () {
+        return false;
+      },
+    );
+  };
 
   // GPU time: one TIME_ELAPSED query around each frame, per WebGL 2 context; results arrive a
   // frame or two later and are discarded when the GPU reports a disjoint (e.g. a clock change).
@@ -583,6 +717,14 @@ export function runtimeBootstrap() {
   var disposing = false;
   var releaseContexts = function () {
     disposing = true;
+    for (var d = 0; d < gpuDevices.length; d++) {
+      try {
+        gpuDevices[d].destroy();
+      } catch (e) {
+        /* already gone */
+      }
+    }
+    gpuDevices = [];
     for (var i = 0; i < contexts.length; i++) {
       try {
         var ext = contexts[i].getExtension('WEBGL_lose_context');
@@ -659,6 +801,11 @@ export function runtimeBootstrap() {
       samples: s.map(round1),
       worker: inWorker,
     };
+    var api = sawWebGPU && gpuDevices.length ? 'webgpu' : '';
+    for (var c = 0; !api && c < contexts.length; c++) if (typeof WebGL2RenderingContext !== 'undefined' && contexts[c] instanceof WebGL2RenderingContext && !contexts[c].isContextLost()) api = 'webgl2';
+    if (!api && contexts.length) api = 'webgl';
+    if (!api && saw2d) api = '2d';
+    if (api) p.api = api;
     if (gpuWanted && gpuSupported && gpuFrames) p.gpu = round1(gpuSum / gpuFrames);
     var mem = performance.memory;
     if (mem && mem.usedJSHeapSize) p.heap = round1(mem.usedJSHeapSize / 1048576);
@@ -1098,7 +1245,11 @@ export function runtimeBootstrap() {
         });
       return;
     }
-    if (msg.runtime === 'p5') {
+    if (msg.runtime === 'p5' || msg.runtime === 'p5webgpu') {
+      // WEBGPU mode (Phase 9.3): the add-on loads after p5; without a WebGPU adapter, createCanvas(…,
+      // WEBGPU) falls back to p5's WebGL mode, so the sketch still runs.
+      var wantsGpu = msg.runtime === 'p5webgpu' || /\bWEBGPU\b/.test(msg.code);
+      var gpuReady = wantsGpu ? hasWebGPU() : Promise.resolve(false);
       if (msg.standalone && window.fetch) {
         // p5 fetches its error-message translations at load (a local file, then a CDN) and ignores
         // failures; exports stay offline, so answer those two requests locally.
@@ -1111,8 +1262,27 @@ export function runtimeBootstrap() {
       }
       loadScript(msg.libs.p5)
         .then(function () {
+          return wantsGpu && msg.libs.p5webgpu ? loadScript(msg.libs.p5webgpu) : undefined;
+        })
+        .then(function () {
+          return gpuReady;
+        })
+        .then(function (gpu) {
           // Exports are production pages: no friendly-error system (it also fetches translations from a CDN).
           if (msg.standalone && window.p5) window.p5.disableFriendlyErrors = true;
+          if (wantsGpu && window.p5) {
+            var createCanvas = window.p5.prototype.createCanvas;
+            var warned = false;
+            window.p5.prototype.createCanvas = function (w, h, renderer) {
+              var args = Array.prototype.slice.call(arguments);
+              if (renderer === 'webgpu' && (!gpu || !window.p5.renderers || !window.p5.renderers.webgpu)) {
+                args[2] = 'webgl';
+                if (!warned) console.info('WebGPU is not available here: the sketch runs in WEBGL mode instead.');
+                warned = true;
+              }
+              return createCanvas.apply(this, args);
+            };
+          }
           userUrl = blobUrl(msg.code, 'text/javascript');
           return loadScript(userUrl);
         })
@@ -1235,7 +1405,7 @@ export function runtimeBootstrap() {
   };
 
   // ---- the page side of a background-thread sketch (Phase 9.2) ------------------------------------
-  var WORKER_RUNTIMES = { glsl: true, three: true, canvas: true, webgl: true };
+  var WORKER_RUNTIMES = { glsl: true, three: true, webgpu: true, canvas: true, webgl: true };
   var worker = null;
   /** Background thread: on for GLSL unless turned off, opt-in for three.js, canvas and WebGL. */
   var wantsWorker = function (msg) {
@@ -1250,7 +1420,9 @@ export function runtimeBootstrap() {
     c.style.cssText = 'display:block;width:100%;height:100%;touch-action:none';
     document.body.appendChild(c);
     var off = c.transferControlToOffscreen();
-    var w = new Worker(URL.createObjectURL(new Blob([ownSource], { type: 'text/javascript' })));
+    // a data: URL, not a blob: one: in a sandboxed (opaque-origin) page Chrome makes blob workers
+    // non-secure contexts, which have no WebGPU; data: workers keep it
+    var w = new Worker('data:text/javascript;charset=utf-8,' + encodeURIComponent(ownSource));
     worker = w;
     w.onmessage = function (e) {
       var d = e.data;

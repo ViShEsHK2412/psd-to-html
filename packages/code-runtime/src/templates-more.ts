@@ -17,6 +17,116 @@ export interface Template {
 export type TemplateGroup = 'Built-in' | 'Processing' | '2D' | '3D' | 'Shaders & WebGL' | 'Physics' | 'Audio' | 'Data';
 
 export const MORE_TEMPLATES = {
+  webgpu: {
+    label: 'Three.js WebGPU (TSL)',
+    group: '3D',
+    docs: 'https://threejs.org/docs/#manual/en/introduction/WebGPURenderer',
+    props: { colorA: '#3d9bff', colorB: '#ff5fa2', speed: 1, wobble: 0.08 },
+    code: `// three.js with its WebGPU renderer. Materials are written in TSL (three.js shading language), which
+// compiles to WGSL for WebGPU, or to GLSL when the renderer falls back to WebGL 2 by itself.
+import * as THREE from 'three/webgpu';
+import { mix, normalLocal, normalWorld, positionLocal, sin, time, uniform } from 'three/tsl';
+
+const p = psdc.params({
+  colorA: '#3d9bff',
+  colorB: '#ff5fa2',
+  speed: { value: 1, min: 0, max: 4, step: 0.1 },
+  wobble: { value: 0.08, min: 0, max: 0.3, step: 0.01 },
+});
+
+const renderer = new THREE.WebGPURenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(devicePixelRatio);
+renderer.setSize(innerWidth, innerHeight);
+document.body.append(renderer.domElement);
+await renderer.init();
+console.info(renderer.backend.isWebGPUBackend ? 'Rendering with WebGPU' : 'WebGPU is not available here: rendering with WebGL 2');
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 100);
+camera.position.z = 4;
+
+// uniforms: values the shader reads, updated from the parameters without recompiling
+const colorA = uniform(new THREE.Color(p.colorA));
+const colorB = uniform(new THREE.Color(p.colorB));
+const speed = uniform(p.speed);
+const wobble = uniform(p.wobble);
+psdc.onProps((v) => {
+  colorA.value.set(v.colorA);
+  colorB.value.set(v.colorB);
+  speed.value = v.speed;
+  wobble.value = v.wobble;
+});
+
+const material = new THREE.MeshStandardNodeMaterial({ roughness: 0.35, metalness: 0.1 });
+material.colorNode = mix(colorA, colorB, normalWorld.y.mul(0.5).add(0.5));
+material.positionNode = positionLocal.add(normalLocal.mul(sin(positionLocal.y.mul(6).add(time.mul(speed).mul(2))).mul(wobble)));
+
+const knot = new THREE.Mesh(new THREE.TorusKnotGeometry(0.8, 0.28, 256, 48), material);
+scene.add(knot);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x222233, 1.2));
+const light = new THREE.DirectionalLight(0xffffff, 2);
+light.position.set(3, 4, 5);
+scene.add(light);
+
+// resize also fires when the render resolution changes (adaptive quality): re-read devicePixelRatio
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setPixelRatio(devicePixelRatio);
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+renderer.setAnimationLoop(() => {
+  const t = psdc.time * p.speed; // the sketch clock: pause, step and seek follow it
+  knot.rotation.set(t * 0.4, t * 0.6, 0);
+  renderer.render(scene, camera);
+});
+`,
+  },
+  p5webgpu: {
+    label: 'p5.js WebGPU',
+    group: 'Processing',
+    docs: 'https://beta.p5js.org/reference/p5/createcanvas/',
+    props: { count: 7, color: '#3d9bff', speed: 1 },
+    code: `// p5.js in WEBGPU mode (experimental in p5 2.x). The editor loads p5's WebGPU add-on for any p5 sketch
+// that uses WEBGPU, and runs it in WEBGL mode where WebGPU isn't available. setup() is async here.
+const p = psdc.params({
+  count: { value: 7, min: 2, max: 16, step: 1 },
+  color: '#3d9bff',
+  speed: { value: 1, min: 0, max: 4, step: 0.1 },
+});
+
+async function setup() {
+  await createCanvas(windowWidth, windowHeight, WEBGPU);
+  pixelDensity(Math.min(2, displayDensity())); // p5 rounds the density up; follow the render resolution
+}
+
+function draw() {
+  clear();
+  noStroke();
+  ambientLight(90);
+  directionalLight(255, 255, 255, 0.3, 0.6, -1);
+  fill(p.color);
+  const t = (millis() / 1000) * p.speed;
+  const n = p.count;
+  const s = min(width, height) / (n + 1);
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < n; j++) {
+      push();
+      translate((i - (n - 1) / 2) * s, (j - (n - 1) / 2) * s, sin(t + i * 0.5 + j * 0.3) * s);
+      rotateY(t);
+      sphere(s * 0.32);
+      pop();
+    }
+  }
+}
+
+function windowResized() {
+  pixelDensity(Math.min(2, displayDensity())); // the render resolution can change too
+  resizeCanvas(windowWidth, windowHeight);
+}
+`,
+  },
   r3f: {
     label: 'React Three Fiber',
     group: '3D',

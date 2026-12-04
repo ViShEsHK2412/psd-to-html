@@ -34,8 +34,8 @@ const read: LibraryReader = async (path) => {
     ? join(threeDir, 'examples/jsm', path.slice('three-addons/'.length))
     : path.startsWith('three/')
       ? join(threeDir, 'build', path.slice('three/'.length))
-      : path === 'p5/p5.min.js'
-        ? join(p5Dir, 'lib', 'p5.min.js')
+      : path.startsWith('p5/')
+        ? join(p5Dir, 'lib', path.slice('p5/'.length))
         : undefined;
   try {
     return file ? readFileSync(file, 'utf8') : undefined;
@@ -79,6 +79,16 @@ describe('sketch export', () => {
     expect(out.external).toEqual([]);
     expect(out.html).not.toMatch(/<\/script>[^]*<\/script>[^]*<\/script>[^]*<\/script>[^]*<\/script>/); // the sketch JSON can't close its element
   });
+
+  it('inlines the three.js WebGPU build and TSL, and the p5 WebGPU add-on (Phase 9.3)', async () => {
+    const gpu = await exportSketchPage({ name: 'GPU', runtime: 'webgpu', code: TEMPLATES.webgpu.code, props: {} }, read);
+    expect(gpu.modules).toEqual(expect.arrayContaining(['three/three.webgpu.js', 'three/three.tsl.js', 'three/three.core.js']));
+    expect(gpu.external).toEqual([]);
+    const p5gpu = await exportSketchPage({ name: 'p5 GPU', runtime: 'p5', code: 'async function setup() { await createCanvas(100, 100, WEBGPU); }', props: {} }, read);
+    expect(p5gpu.modules).toEqual(['p5/p5.min.js', 'p5/p5.webgpu.min.js']);
+    const p5plain = await exportSketchPage({ name: 'p5', runtime: 'p5', code: 'function setup() { createCanvas(100, 100); }', props: {} }, read);
+    expect(p5plain.modules).toEqual(['p5/p5.min.js']);
+  });
 });
 
 let browser: Browser | undefined;
@@ -120,6 +130,9 @@ describe('exported sketches in Chrome (file://)', () => {
       },
       // Phase 9.2: three.js + an addon in a background thread (the GLSL layer above already is, by default)
       { ...codeNode('orbitw', 'three', ORBIT, {}, 680), quality: { worker: true } },
+      // Phase 9.3: three.js WebGPU + TSL (three/webgpu, three/tsl inlined), and p5 in WEBGPU mode (its add-on inlined)
+      codeNode('webgpu', 'webgpu', TEMPLATES.webgpu.code, TEMPLATES.webgpu.props, 850),
+      codeNode('p5webgpu', 'p5webgpu', TEMPLATES.p5webgpu.code, TEMPLATES.p5webgpu.props, 0),
     ];
     for (const n of sketches) appendChild(doc, doc.root, n);
     const codePages: Record<string, string> = {};

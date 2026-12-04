@@ -131,6 +131,15 @@ Tracks what is implemented against [PLAN.md](../PLAN.md) and the measured fideli
   layout), grid and pixel grid, Snap / Snap To toggles, equal-spacing smart guides, resize snapping, exact
   single-layer snapping and whole-pixel moves; shortcuts Ctrl R, Ctrl ;, Ctrl ', Ctrl ⇧ ;, Ctrl Alt ;.
 
+**Phase 9.3 – WebGPU** ✅ (see [CREATIVE-CODING.md](CREATIVE-CODING.md#webgpu-phase-93))
+- Runtimes `webgpu` (three.js WebGPURenderer + TSL starter; `three/webgpu` and `three/tsl` in the import map and in
+  exports) and `p5webgpu` (p5's WebGPU add-on, also loaded for any p5 sketch that uses `WEBGPU`, and inlined in exports;
+  `createCanvas(…, WEBGPU)` falls back to WEBGL without an adapter). `isClassicRuntime` / `usesP5WebGPU` helpers.
+- HUD: WebGPU devices, draw calls (triangles from the pipeline's topology), textures, buffers and pipelines, GPU time from
+  the end of the frame's JavaScript to `onSubmittedWorkDone`, and the API in use (WebGPU, WebGL 2, WebGL 1, Canvas 2D).
+- Background thread: the worker now starts from a `data:` URL, because Chrome gives blob workers in an opaque-origin
+  page no secure context (and so no WebGPU); WebGPU sketches can render in the worker.
+
 **Phase 9.2 – Background thread** ✅ (see [CREATIVE-CODING.md](CREATIVE-CODING.md#background-thread-phase-92))
 - The preview page (and exported pages) hand their canvas to a worker started from the page's own runtime script; the
   worker runs the full runtime and the page relays host messages, pointer / wheel / key input and size. Worker

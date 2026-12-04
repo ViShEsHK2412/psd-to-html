@@ -379,7 +379,9 @@ export interface AdjustmentNode extends NodeBase {
 export type CodeRuntime =
   | 'three' | 'r3f' | 'p5' | 'q5' | 'canvas' | 'webgl' | 'glsl' | 'html' | 'svg'
   | 'pixi' | 'two' | 'paper' | 'zdog' | 'd3' | 'ogl' | 'regl' | 'hydra' | 'babylon'
-  | 'matter' | 'tone';
+  | 'matter' | 'tone'
+  /** three.js with its WebGPU renderer and TSL (WebGL 2 fallback); p5.js in WEBGPU mode (Phase 9.3) */
+  | 'webgpu' | 'p5webgpu';
 
 /**
  * A creative-coding layer (PLAN.md §12): a live sketch rendered inside the node's box.

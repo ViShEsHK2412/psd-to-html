@@ -113,7 +113,11 @@ Rounds are ordered by value; each ends tested, documented, committed and pushed,
   three.js, Canvas 2D and WebGL; the whole runtime (clock, transport, params, HUD, capture) runs in the
   worker, the page relays input and size; a `document` stand-in hands over the canvas so the unchanged
   three.js starter and OrbitControls work; imports rewritten to blob URLs (no import maps in workers).
-- **9.3 WebGPU**: WebGPURenderer opt-in (TSL) with automatic WebGL 2 fallback; p5 WebGPU mode opt-in.
+- **9.3 WebGPU** ✅: a three.js WebGPU + TSL starter (`three/webgpu`, `three/tsl` share three's core; three
+  falls back to WebGL 2 by itself) and a p5.js WebGPU starter (p5's add-on loads for any p5 sketch using
+  `WEBGPU`; without WebGPU, `createCanvas(…, WEBGPU)` becomes WEBGL). The HUD measures WebGPU too (API,
+  draw calls and triangles per pipeline topology, buffers/textures/pipelines, submit-to-done GPU time);
+  WebGPU also works in the background thread.
 - **9.4 Assets**: asset library + loaders (glTF/Draco/KTX2/meshopt, HDR/EXR env maps), `psdc.asset()`.
 - **9.5 Code intelligence**: npm imports for sketches; TypeScript IntelliSense for three/p5 in the editor.
 

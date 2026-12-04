@@ -37,14 +37,14 @@ const HOST_HTML = `<!doctype html><meta charset="utf-8"><body style="margin:0">
   import { PreviewHost } from '/src/host.ts';
   window.PreviewHost = PreviewHost;
   const log = (window.__log = { status: [], stats: [], errors: [], console: [] });
-  window.makeHost = (port, watchdogMs) => {
+  window.makeHost = (port, watchdogMs, page = 'preview.html') => {
     const libOrigin = 'http://127.0.0.1:' + port;
     window.host?.destroy();
     window.host = new PreviewHost({
       container: document.getElementById('box'),
       // a fresh *.localhost site per generation: a frozen sketch's process is never reused
-      previewUrl: (g) => 'http://sketch-' + g + '.localhost:' + port + '/preview.html',
-      libs: { three: libOrigin + '/lib/three/three.module.js', threeAddons: libOrigin + '/lib/three-addons/', p5: libOrigin + '/lib/p5/p5.min.js', q5: libOrigin + '/lib/q5/q5.js', vendor: libOrigin + '/vendor/' },
+      previewUrl: (g) => 'http://sketch-' + g + '.localhost:' + port + '/' + page,
+      libs: { three: libOrigin + '/lib/three/three.module.js', threeAddons: libOrigin + '/lib/three-addons/', p5: libOrigin + '/lib/p5/p5.min.js', p5webgpu: libOrigin + '/lib/p5/p5.webgpu.min.js', q5: libOrigin + '/lib/q5/q5.js', vendor: libOrigin + '/vendor/' },
       watchdogMs,
       onStatus: (s) => log.status.push(s),
       onStats: (s, i) => log.stats.push({ ...s, contexts: i.contexts, perf: i.perf }),
@@ -76,6 +76,8 @@ function serve(req: import('node:http').IncomingMessage, res: import('node:http'
     return send(stripTypeScriptTypes(readFileSync(file, 'utf8')), 'text/javascript');
   }
   if (p === '/preview.html') return send(previewPage(), 'text/html', PREVIEW_HEADERS);
+  // a browser without WebGPU (for the fallbacks)
+  if (p === '/preview-nogpu.html') return send(previewPage().replace('<script>', "<script>Object.defineProperty(Navigator.prototype, 'gpu', { get: () => undefined });</script><script>"), 'text/html', PREVIEW_HEADERS);
   const lib = (base: string, rel: string) => {
     const file = resolve(base, rel);
     if (!file.startsWith(base)) return res.writeHead(404).end();
@@ -83,7 +85,7 @@ function serve(req: import('node:http').IncomingMessage, res: import('node:http'
   };
   if (p.startsWith('/lib/three/')) return lib(join(threeDir, 'build'), p.slice('/lib/three/'.length));
   if (p.startsWith('/lib/three-addons/')) return lib(join(threeDir, 'examples/jsm'), p.slice('/lib/three-addons/'.length));
-  if (p === '/lib/p5/p5.min.js') return lib(join(p5Dir, 'lib'), 'p5.min.js');
+  if (p.startsWith('/lib/p5/')) return lib(join(p5Dir, 'lib'), p.slice('/lib/p5/'.length));
   if (p === '/lib/q5/q5.js') return lib(pkgRoot('q5'), 'q5.js');
   if (p.startsWith('/vendor/')) {
     vendorAsset(p.slice('/vendor/'.length), vendorDir)
@@ -662,5 +664,69 @@ describe('background thread (Phase 9.2)', () => {
     expect(await until(async () => (await log()).status.includes('unresponsive'), 8000)).toBe(true);
     const after = await page.evaluate(() => (window as unknown as { hostFrames: number }).hostFrames);
     expect(after - before).toBeGreaterThan(30);
+  }, 40_000);
+});
+
+describe('WebGPU (Phase 9.3)', () => {
+  const lastPerf = async () => (await log()).stats.at(-1)?.perf as (Perf & { worker?: boolean; api?: string }) | undefined;
+  const runSpec = (x: object) => page.evaluate((y) => (window as unknown as { host: { run(s: object): void } }).host.run(y), x);
+  // the knot (three's WebGPU backend adds a full-screen triangle of its own)
+  const TRIS = 256 * 48 * 2;
+
+  it('runs the three.js WebGPU starter (TSL) on WebGPU, with figures, GPU time and a still frame', async () => {
+    if (!browser) return;
+    await resetLog();
+    await page.evaluate(() => (window as unknown as { host: { setHud(on: boolean): void } }).host.setHud(true));
+    await runSpec({ runtime: 'webgpu', code: guardLoops(TEMPLATES.webgpu.code).code, props: TEMPLATES.webgpu.props });
+    expect(await until(async () => ((await lastPerf())?.triangles ?? 0) >= TRIS, 15_000)).toBe(true);
+    const p = (await lastPerf())!;
+    expect(p.api).toBe('webgpu');
+    expect(p.drawCalls).toBeGreaterThanOrEqual(1);
+    expect(p.programs).toBeGreaterThanOrEqual(1);
+    expect(p.buffers).toBeGreaterThan(0);
+    expect(await until(async () => typeof (await lastPerf())?.gpu === 'number')).toBe(true);
+    const l = await log();
+    expect(l.console.some((m) => m.text === 'Rendering with WebGPU')).toBe(true);
+    expect(l.errors).toEqual([]);
+    expect(l.stats.at(-1)!.contexts).toBe(0); // WebGPU doesn't use the WebGL context budget
+    const still = await page.evaluate(() => (window as unknown as { host: { capture(): Promise<{ image: string; width: number } | undefined> } }).host.capture());
+    expect(still?.width).toBe(320);
+    await page.evaluate(() => (window as unknown as { host: { setHud(on: boolean): void } }).host.setHud(false));
+  }, 40_000);
+
+  it('falls back to WebGL 2 by itself (forceWebGL), and runs in a background thread', async () => {
+    if (!browser) return;
+    await resetLog();
+    await runSpec({ runtime: 'webgpu', code: guardLoops(TEMPLATES.webgpu.code.replace('new THREE.WebGPURenderer({ antialias: true, alpha: true })', 'new THREE.WebGPURenderer({ antialias: true, alpha: true, forceWebGL: true })')).code, props: TEMPLATES.webgpu.props });
+    expect(await until(async () => ((await lastPerf())?.triangles ?? 0) >= TRIS, 15_000)).toBe(true);
+    expect((await lastPerf())!.api).toBe('webgl2');
+    expect((await log()).console.some((m) => /rendering with WebGL 2/.test(m.text))).toBe(true);
+
+    await resetLog();
+    await runSpec({ runtime: 'webgpu', code: guardLoops(TEMPLATES.webgpu.code).code, props: TEMPLATES.webgpu.props, render: { worker: true } });
+    expect(await until(async () => ((await lastPerf())?.triangles ?? 0) >= TRIS, 15_000)).toBe(true);
+    expect(await lastPerf()).toMatchObject({ api: 'webgpu', worker: true });
+    expect((await log()).errors).toEqual([]);
+  }, 40_000);
+
+  it('runs p5 in WEBGPU mode, and in WEBGL mode where WebGPU is missing', async () => {
+    if (!browser) return;
+    await resetLog();
+    await runSpec({ runtime: 'p5webgpu', code: guardLoops(TEMPLATES.p5webgpu.code).code, props: TEMPLATES.p5webgpu.props });
+    expect(await until(async () => ((await lastPerf())?.drawCalls ?? 0) > 0 && (await lastPerf())?.api === 'webgpu', 15_000)).toBe(true);
+    expect((await log()).errors).toEqual([]);
+
+    await page.evaluate((p) => (window as unknown as { makeHost(p: number, w: number, page: string): void }).makeHost(p, 2000, 'preview-nogpu.html'), port);
+    try {
+      await resetLog();
+      await runSpec({ runtime: 'p5webgpu', code: guardLoops(TEMPLATES.p5webgpu.code).code, props: TEMPLATES.p5webgpu.props });
+      expect(await until(async () => ((await lastPerf())?.drawCalls ?? 0) > 0, 15_000)).toBe(true);
+      expect((await lastPerf())!.api).toBe('webgl2');
+      const l = await log();
+      expect(l.console.some((m) => /WebGPU is not available here/.test(m.text))).toBe(true);
+      expect(l.errors).toEqual([]);
+    } finally {
+      await page.evaluate((p) => (window as unknown as { makeHost(p: number, w: number): void }).makeHost(p, 2000), port);
+    }
   }, 40_000);
 });
