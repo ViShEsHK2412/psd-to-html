@@ -10,7 +10,7 @@
  * Writes are atomic (temp file + rename), so a crash mid-save leaves the previous version intact.
  * Ids and file names are validated, so requests can't reach outside the project folder.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, watch, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, watch, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { DOCUMENT_FORMAT } from './format.ts';
@@ -31,6 +31,13 @@ export interface ProjectMeta {
   /** ISO dates */
   created: string;
   modified: string;
+}
+
+/** A project in the trash (deleted from the lab; restorable until the trash is emptied). */
+export interface TrashedProject extends ProjectMeta {
+  /** folder name in .trash/ */
+  trashId: string;
+  deleted: string;
 }
 
 export interface SnapshotMeta {
@@ -142,6 +149,69 @@ export class ProjectStore {
     const meta = { ...this.meta(id), ...patch, modified: new Date().toISOString() };
     writeAtomic(join(this.dir(id), 'project.json'), JSON.stringify(meta, null, 2));
     return meta;
+  }
+
+  /** A copy of a project (document, assets, sketches and snapshots) under a new name. */
+  duplicate(id: string, name?: string): ProjectMeta {
+    const src = this.meta(id);
+    const copyName = (name ?? `${src.name} copy`).trim() || `${src.name} copy`;
+    const created = this.create({ name: copyName, kind: src.kind, width: src.width, height: src.height });
+    const from = this.dir(id);
+    const to = join(this.root, created.id);
+    for (const entry of readdirSync(from)) {
+      if (entry === 'project.json') continue;
+      cpSync(join(from, entry), join(to, entry), { recursive: true });
+    }
+    return this.touch(created.id, { name: copyName });
+  }
+
+  /** Moves a project to <root>/.trash (restorable). */
+  trash(id: string): TrashedProject {
+    const meta = this.meta(id);
+    const deleted = new Date().toISOString();
+    const trashId = `${id}--${deleted.replace(/[^0-9]/g, '').slice(0, 14)}`;
+    const td = join(this.root, '.trash');
+    mkdirSync(td, { recursive: true });
+    renameSync(this.dir(id), join(td, trashId));
+    writeAtomic(join(td, trashId, 'trashed.json'), JSON.stringify({ deleted }, null, 2));
+    return { ...meta, trashId, deleted };
+  }
+
+  /** Projects in the trash, most recently deleted first. */
+  trashed(): TrashedProject[] {
+    const td = join(this.root, '.trash');
+    if (!existsSync(td)) return [];
+    const out: TrashedProject[] = [];
+    for (const trashId of readdirSync(td)) {
+      try {
+        const meta = JSON.parse(readFileSync(join(td, trashId, 'project.json'), 'utf8')) as ProjectMeta;
+        const { deleted } = JSON.parse(readFileSync(join(td, trashId, 'trashed.json'), 'utf8')) as { deleted: string };
+        out.push({ ...meta, trashId, deleted });
+      } catch {
+        /* not a trashed project */
+      }
+    }
+    return out.sort((a, b) => b.deleted.localeCompare(a.deleted));
+  }
+
+  /** Puts a trashed project back (under a new id if its old one was reused meanwhile). */
+  restore(trashId: string): ProjectMeta {
+    if (!/^[a-z0-9][a-z0-9-]{0,130}$/.test(trashId)) throw new ProjectError(`Invalid trash id: ${trashId}`);
+    const from = join(this.root, '.trash', trashId);
+    if (!existsSync(join(from, 'project.json'))) throw new ProjectError(`Nothing in the trash called ${trashId}`, 404);
+    const base = trashId.replace(/--\d+$/, '');
+    let id = base;
+    for (let n = 2; existsSync(join(this.root, id)); n++) id = `${base}-${n}`;
+    rmSync(join(from, 'trashed.json'), { force: true });
+    renameSync(from, join(this.root, id));
+    return this.touch(id);
+  }
+
+  /** Deletes everything in the trash for good. Returns how many projects. */
+  emptyTrash(): number {
+    const n = this.trashed().length;
+    rmSync(join(this.root, '.trash'), { recursive: true, force: true });
+    return n;
   }
 
   rename(id: string, name: string): ProjectMeta {

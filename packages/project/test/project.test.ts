@@ -214,3 +214,39 @@ describe('sketch files (Phase 8.3)', () => {
     }
   });
 });
+
+describe('project files (Phase 8.5)', () => {
+  let root: string;
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  it('duplicates, trashes, restores and empties the trash', async () => {
+    const s = new ProjectStore((root = mkdtempSync(join(tmpdir(), 'psdc-files-'))));
+    const { id } = s.create({ name: 'Poster', kind: 'design', width: 40, height: 30 });
+    const { doc } = docWithImage();
+    const { file, pending } = packDocument(doc, new WeakMap());
+    for (const p of pending) s.writeAsset(id, p.file, await encodePng(p.asset.rgba!, p.asset.width, p.asset.height));
+    s.writeDocument(id, JSON.stringify(file));
+    s.snapshot(id, 'v1');
+
+    const copy = s.duplicate(id);
+    expect(copy).toMatchObject({ id: 'poster-copy', name: 'Poster copy', kind: 'design' });
+    expect(unpackDocument(s.readDocument(copy.id)!).doc.nodes.pic).toBeTruthy();
+    expect(s.snapshots(copy.id)).toHaveLength(1);
+    expect(s.readAsset(copy.id, file.assets['img-a']!).length).toBeGreaterThan(0);
+
+    const t = s.trash(id);
+    expect(s.list().map((p) => p.id)).toEqual(['poster-copy']);
+    expect(s.trashed().map((p) => p.name)).toEqual(['Poster']);
+    // the id is taken again meanwhile: restoring picks a free one
+    s.create({ name: 'Poster', kind: 'design', width: 1, height: 1 });
+    const back = s.restore(t.trashId);
+    expect(back.id).toBe('poster-2');
+    expect(unpackDocument(s.readDocument(back.id)!).doc.nodes.pic).toBeTruthy();
+    expect(s.trashed()).toEqual([]);
+
+    s.trash(copy.id);
+    expect(s.emptyTrash()).toBe(1);
+    expect(s.trashed()).toEqual([]);
+    expect(() => s.restore('../x')).toThrow('Invalid trash id');
+  });
+});
