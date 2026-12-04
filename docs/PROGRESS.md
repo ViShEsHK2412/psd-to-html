@@ -137,6 +137,24 @@ Tracks what is implemented against [PLAN.md](../PLAN.md) and the measured fideli
   one or two `psdc.params`. The earlier starters are `EXAMPLES` with slider ranges (⋯ → Start over from, one undo
   step). GLSL runs Shadertoy shaders as pasted; q5's top-level `await Canvas()` style loads as a module.
 
+**Phase 9.4 – Asset library** ✅ (see [CREATIVE-CODING.md](CREATIVE-CODING.md#asset-library-phase-94))
+- Storage: `<project>/library/<name>` (models, KTX2 / image textures, HDR / EXR, video, audio, fonts, data; names
+  validated, up to 1 GB a file), listed with a version that changes on every add, replace, rename or delete. Lab
+  server: list, upload, rename, delete, reveal, and `/library-file/<version>/<name>` (cacheable, CORS open for the
+  sandboxed previews, byte ranges for video).
+- Runtime: `psdc.asset(name)` (any letter case; a path resolves by its file name; a missing file names what is there),
+  `psdc.hasAsset`, `psdc.assets`. `psdc/three` (a module in the import map) with `load`, `loadGLTF`, `loadTexture`,
+  `loadEnvironment`, `gltfLoader`, `ktx2Loader` and `manager`; loaders import on first use; a model's relative files
+  come from the library by name. GLSL: `uniform sampler2D x; // asset=… wrap= filter= flip=`, Shadertoy `iChannel0`–`3`
+  and `iChannelResolution` declared when used.
+- Fixed: three's Draco and Basis decoders, found relative to `import.meta.url`, failed in the background thread (blob
+  modules) and in exports (`data:` modules). The worker keeps each module's real URL; exports ask for
+  `psdc-lib:/<path>`, answered from the decoders the page carries (only when a glTF's own extensions or a KTX2 file need them).
+- Lab: Assets tab (drop or add files, copy the loading line for the layer's library, delete with a second click, show
+  the folder); sketches that use assets wait for the library and re-run when it changes; exports include the files.
+  Also fixed: leaving the Console tab crashed the view in newer Chrome (`scrollIntoView` returns a promise, which the
+  effect handed React as its cleanup).
+
 **Phase 9.3 – WebGPU** ✅ (see [CREATIVE-CODING.md](CREATIVE-CODING.md#webgpu-phase-93))
 - Runtimes `webgpu` (three.js WebGPURenderer + TSL starter; `three/webgpu` and `three/tsl` in the import map and in
   exports) and `p5webgpu` (p5's WebGPU add-on, also loaded for any p5 sketch that uses `WEBGPU`, and inlined in exports;

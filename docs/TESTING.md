@@ -101,6 +101,16 @@ on WebGPU, and on a preview page without `navigator.gpu` it runs in WEBGL mode w
 `three/tsl` and their core are inlined, p5's WebGPU add-on only when the sketch uses WEBGPU, and both starters start
 offline from disk.
 
+Asset library (`runtime.browser.test.ts`, Phase 9.4; small files made in `asset-fixtures.ts`): a sketch fetches a
+library file by name in any letter case, and a missing name lists what is there; `psdc/three` loads a binary glTF, a
+`.gltf` whose `buffers/tri.bin` is found by name, an HDR environment and a PNG texture, and three's Draco and Basis
+decoders initialise, on the page and in the background thread; a GLSL `iChannel0` shows the PNG's red (read back from
+a still frame), and a missing texture reports its uniform's line. Export (`export.browser.test.ts`): only the files the
+code names (plus a `.gltf`'s buffer) are picked; the decoders come along only for Draco / meshopt / KTX2 glTFs;
+`psdc/three` keeps only the loaders needed; the models, HDR, texture and decoders load offline from disk, on the page and
+in a worker. Store (`project.test.ts`): add, list, replace, rename and delete with a changing version; hand-placed files
+show up; unsafe and unsupported names are refused; duplicates keep the library.
+
 Starters (`runtime.browser.test.ts`): every Blank starter and every example runs for 2 s at 64 × 48 and 400 × 300
 without errors, and every Blank starter declares parameters; Shadertoy's default shader runs as pasted, and an error in
 `mainImage` reports its line.

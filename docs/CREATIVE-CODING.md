@@ -188,6 +188,34 @@ the sketch). Other runtimes need the page (p5 and q5 load classic scripts, React
 - Workers have no import maps, so the runtime fetches the sketch's modules and rewrites their imports to
   blob URLs (three's addons still share the sketch's three).
 
+## Asset library (Phase 9.4)
+
+Each saved project has an asset library: the files in its `library/` folder (Sketch view → **Assets**, or
+put files in the folder yourself: **Show folder**). It takes models (`.glb`, `.gltf` + `.bin`, `.obj` +
+`.mtl`, `.fbx`, `.stl`, `.ply`, `.usdz`), textures (`.ktx2`, `.png`, `.jpg`, `.webp`, `.avif`, `.gif`,
+`.svg`), environment maps (`.hdr`, `.exr`), video, audio, fonts and data (`.json`, `.csv`, `.txt`).
+
+- **Any sketch:** `psdc.asset('robot.glb')` is a URL for any loader: `fetch`, p5's `loadImage` /
+  `loadModel`, `<video>`, Babylon. Letter case doesn't matter; a missing name throws an error listing
+  what the library has. `psdc.hasAsset(name)` and `psdc.assets` (the names) help with optional files.
+- **three.js:** `import { load, loadEnvironment } from 'psdc/three'`.
+  `await load('robot.glb', renderer)` returns the glTF (`gltf.scene`, `gltf.animations`); Draco and meshopt
+  compression just work, and KTX2 textures need the renderer. `scene.environment = await loadEnvironment('studio.hdr')`
+  (HDR, EXR or an ordinary image as an equirectangular panorama). `load` also reads OBJ (with its MTL),
+  FBX, STL, PLY, USDZ, KTX2 and image textures (sRGB), video (a playing `VideoTexture`), audio, JSON, text
+  and fonts. A `.gltf`'s buffers and textures are found in the library by file name, even when the file
+  points into folders. `gltfLoader(renderer)`, `ktx2Loader(renderer)` and `manager()` give the configured
+  loaders for anything else. Works with the WebGPU renderer and in the background thread (video aside).
+- **GLSL:** `uniform sampler2D iChannel0; // asset=noise.png` (any sampler name; options `wrap=repeat|clamp|mirror`,
+  `filter=mipmap|linear|nearest`, `flip=false`). Shadertoy code that uses `iChannel0`–`3` or `iChannelResolution`
+  without declaring them gets them declared.
+- The Assets tab copies the line that loads a file in the layer's library (⧉), and deletes after a second
+  click. A sketch that uses assets re-runs when the library changes.
+- **Exports** carry the files the sketch's code names (plus a `.gltf`'s buffers and textures and an `.obj`'s
+  `.mtl`) inside the page, so they work offline from disk. Only the loaders and decoders those files need are
+  included: Draco, meshopt or Basis only for glTFs that use them (read from the file) or KTX2 files.
+- Unsaved documents have no library: save as a project first.
+
 ## WebGPU (Phase 9.3)
 
 Two starters (Add code layer):
@@ -286,5 +314,4 @@ Sources:
   (`file://`). p5's friendly-error system is off in exports (production; it also fetches translations).
   Imports of full URLs are kept and need the network. Still to come: a fallback still frame per sketch.
 - **A frozen process lives until the tab closes.** The page can't kill it; the loop guard prevents almost all such cases.
-- **Planned (Phase 9.4–9.5):** an asset library, npm imports and TypeScript IntelliSense (`@types/three`,
-  p5's types).
+- **Planned (Phase 9.5):** npm imports and TypeScript IntelliSense (`@types/three`, p5's types).

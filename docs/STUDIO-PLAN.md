@@ -118,7 +118,12 @@ Rounds are ordered by value; each ends tested, documented, committed and pushed,
   `WEBGPU`; without WebGPU, `createCanvas(…, WEBGPU)` becomes WEBGL). The HUD measures WebGPU too (API,
   draw calls and triangles per pipeline topology, buffers/textures/pipelines, submit-to-done GPU time);
   WebGPU also works in the background thread.
-- **9.4 Assets**: asset library + loaders (glTF/Draco/KTX2/meshopt, HDR/EXR env maps), `psdc.asset()`.
+- **9.4 Assets** ✅: a per-project asset library (`library/` in the project folder; files dropped there show
+  up) with an Assets tab in the Sketch view (add, drop, copy the loading code, delete); `psdc.asset(name)`
+  gives any loader a URL; `psdc/three` loads glTF (Draco, meshopt, KTX2), OBJ/FBX/STL/PLY/USDZ, HDR/EXR
+  environments, KTX2 and image textures, video, audio, fonts and data; GLSL samplers take images
+  (`// asset=…`, Shadertoy `iChannel0`–`3`). Exports carry the files the code names and only the decoders
+  they need; the decoders also load in the background thread.
 - **9.5 Code intelligence**: npm imports for sketches; TypeScript IntelliSense for three/p5 in the editor.
 
 ### Phase 10 — Output (high-quality image and video)
