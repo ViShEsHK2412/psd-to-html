@@ -400,7 +400,7 @@ requestAnimationFrame(function f(t) {
     await host('seek', 60);
     expect(await until(async () => (await time())?.total === 60 && !(await time())!.seeking, 10_000)).toBe(true);
     expect((await time())!.playing).toBe(false); // the transport state survives the replay
-    expect(await page.locator('#box iframe').count()).toBe(1); // the frame kept on screen is gone
+    expect(await until(async () => (await page.locator('#box iframe').count()) === 1)).toBe(true); // the frame kept on screen is removed
     // the replay ran every frame from 0: the sketch saw frames 0..60 in order
     const seen = (await frames()).map((f) => f.frame);
     expect(seen.slice(-61)).toEqual(Array.from({ length: 61 }, (_, i) => i));
